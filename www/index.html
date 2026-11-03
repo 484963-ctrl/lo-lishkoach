@@ -518,7 +518,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.1';
+  const APP_VERSION = '2.2';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -532,6 +532,7 @@
   const GUESS = {
     ali: ['אליאקספרס', 'עלי אקספרס', 'aliexpress', 'משלוח', 'חבילה', 'הזמנה מ'],
     super: ['סופר', 'חלב', 'לחם', 'ביצים', 'ירקות', 'פירות', 'עוף', 'בשר', 'שתייה', 'גבינ', 'מכולת'],
+    shops: ['בגד', 'חולצ', 'מכנס', 'שמלה', 'חצאית', 'נעל', 'סנדל', 'מעיל', 'גרביים', 'פיג׳מה', 'פארם', 'תרופ', 'מצעים', 'מגבת', 'כרית', 'שמיכה', 'וילון', 'מטען', 'כבל', 'אוזניות', 'סוללות', 'מתנה', 'צעצוע', 'משחק', 'מחברת', 'קלמר', 'עט', 'ילקוט'],
     build: ['בנייה', 'שיפוץ', 'קבלן', 'אדריכל', 'מהנדס', 'היתר', 'תוכני', 'טיח', 'ריצוף', 'חשמלאי', 'אינסטלטור', 'בטון', 'מטבח', 'חלונות'],
   };
   const EMOJIS = ['📌','📦','🛒','✅','🏗️','🏠','💳','🧾','🚗','🎁','🩺','💊','📚','🎒','🔧','🔨','🪴','🌱','🎉','🎂','✈️','🏖️','👶','🐶','🐱','💼','💻','📱','🍽️','🥦','🧹','🧺','👕','💡','⚽','🎵','⛪','🕍','❤️','⭐'];
@@ -591,6 +592,11 @@
         if (!state.tasks.some(t => t.id === '0sh' + i) && !state.gone['0sh' + i])
           state.tasks.push({id: '0sh' + i, title, cat: 'shabbat', qty, aisle, due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: false, u: 0});
       });
+    }
+    // נושא „קניות אחרות” (בגדים, בית, פארם...) נוסף בגרסה 2.2, אחרי „שבת”
+    if (!state.cats.some(c => c.id === 'shops') && !state.gone.shops) {
+      const at = Math.max(state.cats.findIndex(c => c.id === 'shabbat'), state.cats.findIndex(c => c.id === 'super'));
+      state.cats.splice(at < 0 ? state.cats.length : at + 1, 0, {id: 'shops', icon: '🛍️', name: 'קניות אחרות', u: 0});
     }
     state.history ||= {}; state.photos ||= {}; state.photoTimes ||= {};
     if (!state.cats.length) state.cats = DEFAULT_CATS.map(c => ({...c, u: 0}));
@@ -920,8 +926,9 @@
 
   // =================== קניות (מרשימת הקניות) ===================
   // בנושאי „קניות בסופר” ו„שבת”: כמות, מחלקות לפי סדר המעברים בסופר, ותמונת מוצר
-  const SHOP = new Set(['super', 'shabbat']);
-  const isShop = id => SHOP.has(id);
+  // „קניות בסופר” ו„שבת”: מחלקות של סופר וכפתור רמי לוי. „קניות אחרות”: מחלקות של חנויות (בגדים, בית, פארם...)
+  const SHOP = new Set(['super', 'shabbat', 'shops']), GROCERY = new Set(['super', 'shabbat']);
+  const isShop = id => SHOP.has(id), isGrocery = id => GROCERY.has(id);
   const AISLES = [
     ['veg','🥬','ירקות ופירות',['עגבני','מלפפ','בצל','שום','תפוח','תפו"א','גזר','חסה','פלפל','לימון','בננ','אבוקדו','תפוז','ענב','אבטיח','מלון','קישוא','חציל','כרוב','פטרוזיליה','כוסברה','שמיר','נענע','פירות','ירקות','בטטה','תות','אגס','קלמנטינ','פטריות','סלק']],
     ['dairy','🥛','חלב וביצים',['חלב','גבינ','יוגורט','לבן','שמנת','חמאה','ביצ','קוטג','מעדנ','צהובה','בולגרית','לאבנה','פודינג']],
@@ -936,14 +943,28 @@
     ['baby','👶','תינוקות',['חיתול','מטרנה','סימילאק','דייסה','מוצץ','בקבוק']],
     ['other','🛒','שונות',[]],
   ];
-  const AISLE = Object.fromEntries(AISLES.map(([id, icon, label]) => [id, {icon, label}]));
+  const DEPTS = [
+    ['clothes','👕','בגדים והנעלה',['בגד','חולצ','מכנס','שמלה','חצאית','ג׳ינס','ג\'ינס','נעל','סנדל','כפכפ','מעיל','סוודר','גרביים','תחתונ','פיג׳מה','כובע','חגורה','תיק']],
+    ['home','🏠','לבית',['מצעים','סדין','מגבת','מגבות','כרית','שמיכה','וילון','שטיח','כלי','סיר','מחבת','צלחות','כוסות','קופסא','קופסאות','מנורה','נורה','מדף','ארגונית','סל כביסה']],
+    ['pharm','💊','פארם ובריאות',['פארם','תרופ','ויטמי','קרם','שמפו','מרכך שיער','בושם','איפור','מסכה','מדחום','פלסטר','משקפ','עדשות']],
+    ['elec','🔌','חשמל ואלקטרוניקה',['מטען','כבל','אוזניות','סוללות','מקלדת','עכבר','מסך','רמקול','מפצל','מאוורר','מזגן','מקרר','מכונת','שואב','טלוויזיה','טלפון']],
+    ['tools','🔧','כלי עבודה ושיפוץ',['מברג','פטיש','מקדחה','בורג','ברגים','דבק','צבע','מברשת צבע','סיליקון','סולם','מטר','ברז','צינור']],
+    ['kids','🧸','ילדים וצעצועים',['צעצוע','משחק','בובה','לגו','פאזל','עגלה','מוצץ','בקבוק','חיתול']],
+    ['school','✏️','משרד ולימודים',['מחברת','קלמר','עט','עפרונ','מחק','ילקוט','דפים','קלסר','מדבק','מספריים']],
+    ['gifts','🎁','מתנות',['מתנה','מתנות','זר','פרחים','כרטיס ברכה','עטיפה']],
+    ['misc','🛍️','שונות',[]],
+  ];
+  const AISLE = Object.fromEntries([...AISLES, ...DEPTS].map(([id, icon, label]) => [id, {icon, label}]));
+  const deptsFor = cat => cat === 'shops' ? DEPTS : AISLES;
   // פריט בלי מחלקה (למשל שנוסף לפני גרסה 2.0): לפי המילים בשם
-  const aisleOf = t => AISLE[t.aisle] ? t.aisle : guessAisle(t.title);
-  function guessAisle(name) {
-    if (AISLE[state.history[name]]) return state.history[name];
-    for (const [id, , , words] of AISLES) if (words.some(w => name.includes(w))) return id;
-    return 'other';
+  const aisleOf = t => deptsFor(t.cat).some(d => d[0] === t.aisle) ? t.aisle : guessAisle(t.title, t.cat);
+  function guessAisle(name, cat = state.view) {
+    const list = deptsFor(cat);
+    if (list.some(d => d[0] === state.history[name])) return state.history[name];
+    for (const [id, , , words] of list) if (words.some(w => name.includes(w))) return id;
+    return list[list.length - 1][0];
   }
+  const deptOptions = cat => deptsFor(cat).map(([id, icon, label]) => `<option value="${id}">${icon} ${label}</option>`).join('');
   // רשימת שבת קבועה לדוגמה (מזהים קבועים 0sh0, 0sh1...)
   const SHABBAT_DEFAULT = [
     ['חלות',2,'bread'],['יין לקידוש',1,'drinks'],['נרות שבת',1,'clean'],['עוף',1,'meat'],['דגים',1,'meat'],
@@ -963,11 +984,11 @@
     const shop = isShop(state.view);
     $('aislePick').hidden = !shop;
     if (!shop) return;
+    if ($('aisle').dataset.kind !== String(state.view === 'shops')) { $('aisle').innerHTML = deptOptions(state.view); $('aisle').dataset.kind = String(state.view === 'shops'); delete $('aisle').dataset.manual; }
     if (!$('aisle').dataset.manual) $('aisle').value = guessAisle(parseQty($('text').value).name || '');
     $('aisleIcon').textContent = AISLE[$('aisle').value].icon;
   }
-  $('aisle').innerHTML = AISLES.map(([id, icon, label]) => `<option value="${id}">${icon} ${label}</option>`).join('');
-  $('fAisle').innerHTML = $('aisle').innerHTML;
+  $('aisle').innerHTML = deptOptions('super'); $('aisle').dataset.kind = 'false';
   $('aisle').onchange = () => { $('aisle').dataset.manual = '1'; updateAislePick(); };
 
   // ----- תמונות מוצרים -----
@@ -1313,7 +1334,7 @@
     const add = (it, cat) => {
       const name = (it.name || '').trim();
       if (!name || state.tasks.some(t => t.cat === cat && t.title === name)) return;
-      state.tasks.push({id: uid(), title: name, cat, qty: it.qty || 1, aisle: AISLE[it.cat] ? it.cat : guessAisle(name), due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: !!it.done});
+      state.tasks.push({id: uid(), title: name, cat, qty: it.qty || 1, aisle: AISLE[it.cat] ? it.cat : guessAisle(name, cat), due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: !!it.done});
       n++;
     };
     (doc.lists.general || []).forEach(it => add(it, 'super'));
@@ -1389,8 +1410,8 @@
     renderChips();
     const all = state.view === 'all', list = viewTasks();
     const cat = all ? null : catOf(state.view);
-    $('text').placeholder = all ? 'מה לא לשכוח? (למשל: לשלם חשמל מחר 18:00)' : isShop(cat.id) ? 'מה צריך? (למשל: 2 חלב)' : `להוסיף ל${cat.name}...`;
-    $('clear').textContent = !all && cat.id === 'shabbat' ? '🕯️ שבת חדשה' : !all && cat.id === 'super' ? 'ניקוי מה שנקנה' : 'ניקוי מה שבוצע';
+    $('text').placeholder = all ? 'מה לא לשכוח? (למשל: לשלם חשמל מחר 18:00)' : cat.id === 'shops' ? 'מה צריך? (למשל: 2 חולצות, מטען לטלפון)' : isShop(cat.id) ? 'מה צריך? (למשל: 2 חלב)' : `להוסיף ל${cat.name}...`;
+    $('clear').textContent = !all && cat.id === 'shabbat' ? '🕯️ שבת חדשה' : !all && (cat.id === 'super' || cat.id === 'shops') ? 'ניקוי מה שנקנה' : 'ניקוי מה שבוצע';
     updateAislePick();
     $('hello').textContent = me ? `· ${me}` : '';
     const late = state.tasks.filter(isLate).length;
@@ -1435,8 +1456,8 @@
   // נושא קניות: התקדמות, ואז קבוצה לכל מחלקה לפי סדר המעברים בסופר. מה שנקנה יורד לסוף הקבוצה
   function renderShop(main, list) {
     const done = list.filter(t => t.done).length;
-    main.insertAdjacentHTML('beforeend', `<div class="shopbar"><div class="bar"><i style="width:${done / list.length * 100}%"></i></div><span>${done} מתוך ${list.length} נקנו</span>${store() && done < list.length ? `<button class="order" data-act="order">🛒 הזמנה ב${store().name}</button>` : ''}</div>`);
-    for (const [id, icon, label] of AISLES) {
+    main.insertAdjacentHTML('beforeend', `<div class="shopbar"><div class="bar"><i style="width:${done / list.length * 100}%"></i></div><span>${done} מתוך ${list.length} נקנו</span>${store() && isGrocery(state.view) && done < list.length ? `<button class="order" data-act="order">🛒 הזמנה ב${store().name}</button>` : ''}</div>`);
+    for (const [id, icon, label] of deptsFor(state.view)) {
       const g = list.filter(t => aisleOf(t) === id).sort((a, b) => a.done - b.done || (a.id < b.id ? -1 : 1));
       if (g.length) main.append(section('aisle', `${icon} ${label}`, g, false));
     }
@@ -1516,7 +1537,7 @@
       + (all ? `<span class="catic"></span>` : '')
       + (!all && isShop(t.cat) ? `<button class="thumb" data-act="photo" aria-label="תמונה"></button>` : '')
       + `<button class="open" data-act="edit"><span class="title"></span><span class="meta"></span></button>`
-      + (!all && isShop(t.cat) && store() ? `<button class="store" data-act="store" aria-label="חיפוש ב${store().name}" title="חיפוש ב${store().name}"><b>${store().short}</b></button>` : '')
+      + (!all && isGrocery(t.cat) && store() ? `<button class="store" data-act="store" aria-label="חיפוש ב${store().name}" title="חיפוש ב${store().name}"><b>${store().short}</b></button>` : '')
       + (!all && isShop(t.cat) ? ((t.qty || 1) > 1 ? `<button class="qty" data-act="qty" aria-label="כמות">×${t.qty}</button>` : t.done ? '' : `<button class="qty one" data-act="qty" aria-label="להוסיף כמות">+</button>`) : '');
     if (all) el.querySelector('.catic').append(iconEl(catOf(t.cat)));
     const th = el.querySelector('.thumb');
@@ -1639,7 +1660,8 @@
     [...$('fCat').options].forEach((o, i) => o.textContent = `${state.cats[i].icon} ${state.cats[i].name}`);
     $('fCat').value = t ? catOf(t.cat).id : guessCat(q.title || '');
     $('fQty').value = t?.qty || 1;
-    $('fAisle').value = t ? aisleOf(t) : guessAisle(q.title || '');
+    $('fAisle').innerHTML = deptOptions($('fCat').value); $('fAisle').dataset.cat = $('fCat').value;
+    $('fAisle').value = t ? aisleOf(t) : guessAisle(q.title || '', $('fCat').value);
     $('fDate').value = q.due || ''; $('fTime').value = q.time || '';
     $('fRemind').value = String(t ? t.remind : 0);
     $('fRepeat').value = t?.repeat || '';
@@ -1658,6 +1680,11 @@
   function editChanged() {
     const f = formTask();
     $('shopFields').hidden = !isShop(f.cat);
+    // מעבר בין „קניות בסופר” ל„קניות אחרות”: רשימת המחלקות מתחלפת
+    if (isShop(f.cat) && (f.cat === 'shops') !== ($('fAisle').dataset.cat === 'shops')) {
+      $('fAisle').innerHTML = deptOptions(f.cat); $('fAisle').value = guessAisle(f.title, f.cat);
+    }
+    $('fAisle').dataset.cat = f.cat;
     $('fRemind').disabled = $('fRepeat').disabled = !f.due;
     let note = '';
     if (f.due && f.remind >= 0) {
@@ -1818,8 +1845,8 @@
     if (!list.length) return toast('אין מה לשתף, הכול בוצע');
     // קניות: לפי מחלקות בסופר, עם כמויות
     if (isShop(state.view)) {
-      let text = (state.view === 'shabbat' ? '🕯️ קניות לשבת' : '🛒 רשימת קניות') + '\n';
-      for (const [id, icon, label] of AISLES) {
+      let text = (state.view === 'shabbat' ? '🕯️ קניות לשבת' : state.view === 'shops' ? '🛍️ קניות' : '🛒 רשימת קניות') + '\n';
+      for (const [id, icon, label] of deptsFor(state.view)) {
         const g = list.filter(t => aisleOf(t) === id);
         if (g.length) text += `\n${icon} ${label}\n` + g.map(t => `• ${t.title}${(t.qty || 1) > 1 ? ' ×' + t.qty : ''}`).join('\n') + '\n';
       }
