@@ -151,6 +151,13 @@
     .shopbar .bar{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
     .shopbar .bar i{display:block;height:100%;background:var(--accent);transition:width .25s}
     .shopbar button{border:0;border-radius:10px;padding:8px 12px;background:var(--accent);color:#fff;font-weight:700}
+    /* מחלקות בתוך „קניות אחרות”: שורת לשוניות קטנה ועורך */
+    .depts{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+    .depts button{display:flex;align-items:center;gap:5px;border:0;border-radius:999px;padding:7px 12px;background:var(--surface);box-shadow:var(--shadow);font-size:.88em;font-weight:500}
+    .depts button[aria-selected="true"]{background:var(--accent);color:#fff}
+    .depts button .n{font-size:.85em;opacity:.75}
+    .depts .ed{background:var(--accent-soft);color:var(--accent-ink);box-shadow:none}
+    .depts .cimg{width:1.2em;height:1.2em}
     /* הזמנה אונליין (רמי לוי) */
     .store{flex:none;width:40px;height:40px;border:0;border-radius:10px;background:none;display:grid;place-items:center;padding:0}
     .store b{width:28px;height:28px;border-radius:8px;background:#e30613;color:#fff;font-size:.62em;display:grid;place-items:center;letter-spacing:-.02em}
@@ -466,6 +473,21 @@
     </div>
   </dialog>
 
+  <!-- עריכת המחלקות של „קניות אחרות” -->
+  <dialog id="deptDlg">
+    <div class="sheet">
+      <h3>✏️ המחלקות של „קניות אחרות”</h3>
+      <p class="status" style="margin-top:0">לוחצים על הסמל כדי להחליף אותו (גם לתמונה), משנים שם, מוחקים ומוסיפים. השינויים עוברים לכל המשפחה.</p>
+      <div class="cats" id="deptsEdit"></div>
+      <div class="catrow" style="margin-top:8px">
+        <button class="pick" id="newDeptIcon" aria-label="בחירת סמל">🛍️</button>
+        <input class="field" id="newDept" placeholder="מחלקה חדשה (למשל: ספורט)" aria-label="שם המחלקה">
+        <button id="addDept" class="primary" aria-label="הוספת מחלקה">+</button>
+      </div>
+      <div class="row"><button id="deptClose">סגירה</button></div>
+    </div>
+  </dialog>
+
   <!-- סמל לנושא: אימוג׳י או תמונה מהטלפון או מהמחשב -->
   <dialog id="iconDlg">
     <div class="sheet">
@@ -518,7 +540,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.2';
+  const APP_VERSION = '2.3';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -599,6 +621,8 @@
       state.cats.splice(at < 0 ? state.cats.length : at + 1, 0, {id: 'shops', icon: '🛍️', name: 'קניות אחרות', u: 0});
     }
     state.history ||= {}; state.photos ||= {}; state.photoTimes ||= {};
+    // המחלקות של „קניות אחרות” נשמרות ומסתנכרנות, כדי שאפשר יהיה לערוך אותן (גרסה 2.3)
+    if (!state.depts?.length) state.depts = DEPTS.map(([id, icon, name]) => ({id, icon, name, u: 0}));
     if (!state.cats.length) state.cats = DEFAULT_CATS.map(c => ({...c, u: 0}));
     rememberSaved();
   }
@@ -607,7 +631,7 @@
   // כך אפשר למזג שינויים מכמה מכשירים בלי לאבד אף אחד.
   let saved = new Map();
   const itemKey = o => { const {u, ...rest} = o; return JSON.stringify(rest); };
-  const everything = () => [...state.tasks, ...state.cats];
+  const everything = () => [...state.tasks, ...state.cats, ...(state.depts || [])];
   function rememberSaved() { saved = new Map(everything().map(o => [o.id, itemKey(o)])); }
   function save() {
     const now = Date.now(), present = new Set();
@@ -955,16 +979,30 @@
     ['misc','🛍️','שונות',[]],
   ];
   const AISLE = Object.fromEntries([...AISLES, ...DEPTS].map(([id, icon, label]) => [id, {icon, label}]));
-  const deptsFor = cat => cat === 'shops' ? DEPTS : AISLES;
+  // „קניות אחרות”: המחלקות שהמשפחה ערכה. למחלקות המקוריות יש גם מילים לזיהוי, ולחדשות – השם שלהן
+  const DEPT_WORDS = Object.fromEntries(DEPTS.map(d => [d[0], d[3]]));
+  const deptsFor = cat => cat === 'shops'
+    ? (state?.depts?.length ? state.depts : DEPTS.map(([id, icon, name]) => ({id, icon, name}))).map(d => [d.id, d.icon || '🛍️', d.name, DEPT_WORDS[d.id] || [d.name], d])
+    : AISLES;
+  // הסמל של מחלקה (אימוג׳י או תמונה), לפי המשימה
+  function deptIcon(t) {
+    const d = deptsFor(t.cat).find(x => x[0] === aisleOf(t));
+    return d ? d[1] : '🛍️';
+  }
+  function deptIconEl(t) {
+    const d = deptsFor(t.cat).find(x => x[0] === aisleOf(t));
+    return d && d[4] ? iconEl(d[4]) : document.createTextNode(d ? d[1] : '🛍️');
+  }
   // פריט בלי מחלקה (למשל שנוסף לפני גרסה 2.0): לפי המילים בשם
   const aisleOf = t => deptsFor(t.cat).some(d => d[0] === t.aisle) ? t.aisle : guessAisle(t.title, t.cat);
   function guessAisle(name, cat = state.view) {
     const list = deptsFor(cat);
     if (list.some(d => d[0] === state.history[name])) return state.history[name];
-    for (const [id, , , words] of list) if (words.some(w => name.includes(w))) return id;
-    return list[list.length - 1][0];
+    for (const [id, , , words] of list) if (words.some(w => w && name.includes(w))) return id;
+    return (list.find(d => d[0] === 'misc' || d[0] === 'other') || list[list.length - 1])[0];
   }
-  const deptOptions = cat => deptsFor(cat).map(([id, icon, label]) => `<option value="${id}">${icon} ${label}</option>`).join('');
+  const deptOptions = cat => deptsFor(cat).map(([id, icon, label]) => `<option value="${esc(id)}">${esc(icon)} ${esc(label)}</option>`).join('');
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
   // רשימת שבת קבועה לדוגמה (מזהים קבועים 0sh0, 0sh1...)
   const SHABBAT_DEFAULT = [
     ['חלות',2,'bread'],['יין לקידוש',1,'drinks'],['נרות שבת',1,'clean'],['עוף',1,'meat'],['דגים',1,'meat'],
@@ -984,11 +1022,14 @@
     const shop = isShop(state.view);
     $('aislePick').hidden = !shop;
     if (!shop) return;
-    if ($('aisle').dataset.kind !== String(state.view === 'shops')) { $('aisle').innerHTML = deptOptions(state.view); $('aisle').dataset.kind = String(state.view === 'shops'); delete $('aisle').dataset.manual; }
+    // רשימת המחלקות נבנית מחדש רק כשהיא השתנתה (מעבר בין סופר לקניות אחרות, או עריכת מחלקות)
+    const opts = deptOptions(state.view);
+    if ($('aisle').dataset.sig !== opts) { $('aisle').innerHTML = opts; $('aisle').dataset.sig = opts; delete $('aisle').dataset.manual; }
     if (!$('aisle').dataset.manual) $('aisle').value = guessAisle(parseQty($('text').value).name || '');
-    $('aisleIcon').textContent = AISLE[$('aisle').value].icon;
+    if (state.view === 'shops' && shopDept && deptsFor('shops').some(d => d[0] === shopDept)) $('aisle').value = shopDept;
+    $('aisleIcon').textContent = (deptsFor(state.view).find(d => d[0] === $('aisle').value) || ['', '🛍️'])[1];
   }
-  $('aisle').innerHTML = deptOptions('super'); $('aisle').dataset.kind = 'false';
+  $('aisle').innerHTML = $('aisle').dataset.sig = deptOptions('super');
   $('aisle').onchange = () => { $('aisle').dataset.manual = '1'; updateAislePick(); };
 
   // ----- תמונות מוצרים -----
@@ -1120,7 +1161,7 @@
   function openPhoto(t) {
     photoItem = t;
     const ph = photoFor(t, 800), big = $('picBig');
-    big.textContent = AISLE[aisleOf(t)].icon;
+    big.textContent = deptIcon(t);
     if (ph) { const img = new Image(); img.alt = t.title; img.src = ph.src; img.onerror = () => img.remove(); big.append(img); }
     $('picName').textContent = t.title;
     $('picCredit').innerHTML = ph && ph.credit
@@ -1307,7 +1348,7 @@
     $('orderName').textContent = t.title;
     $('orderInfo').textContent = `מוצר ${orderIdx + 1} מתוך ${orderList.length}` + ((t.qty || 1) > 1 ? ` · כמות: ${t.qty}` : '');
     const pic = $('orderPic'), ph = photoFor(t, 200);
-    pic.textContent = AISLE[aisleOf(t)].icon;
+    pic.textContent = deptIcon(t);
     if (ph) { const img = new Image(); img.alt = ''; img.src = ph.src; img.onerror = () => img.remove(); pic.append(img); }
   }
   $('orderOpen').onclick = () => openStore(orderList[orderIdx]);
@@ -1425,6 +1466,7 @@
     }
     if (!all) main.append(pinsBar(cat));
     const open = list.filter(t => !t.done), done = list.filter(t => t.done);
+    if (isShop(cat?.id)) return renderShop(main, list);
     if (!list.length) {
       main.insertAdjacentHTML('beforeend', all
         ? '<div class="empty"><b>🔔</b>אין כרגע מה לזכור.<br>כותבים למעלה ולוחצים +<br>ב־📅 מוסיפים תאריך, תזכורת ומי אחראי.</div>'
@@ -1432,7 +1474,6 @@
       if (!all) { main.querySelector('.empty b').append(iconEl(cat)); main.querySelector('.empty .msg').textContent = cat.id === 'receipts' ? 'עוד אין קבלות.' : `אין עדיין כלום ב„${cat.name}”.`; }
       return;
     }
-    if (isShop(cat?.id)) return renderShop(main, list);
     // קבוצות לפי זמן: באיחור, היום, מחר, השבוע, בהמשך, בלי תאריך
     const left = new Set(open), groups = [];
     for (const [id, label, test] of GROUPS) {
@@ -1454,10 +1495,39 @@
   }
 
   // נושא קניות: התקדמות, ואז קבוצה לכל מחלקה לפי סדר המעברים בסופר. מה שנקנה יורד לסוף הקבוצה
+  let shopDept = '';   // „קניות אחרות”: מחלקה שנבחרה בשורת המחלקות (ריק = הכול)
   function renderShop(main, list) {
+    const depts = deptsFor(state.view);
+    // „קניות אחרות”: שורת המחלקות, עם מספר הפריטים בכל אחת, וכפתור עריכה
+    if (state.view === 'shops') {
+      if (shopDept && !depts.some(d => d[0] === shopDept)) shopDept = '';
+      const bar = document.createElement('div');
+      bar.className = 'depts';
+      const mk = (id, label, n, icon) => {
+        const b = document.createElement('button');
+        b.dataset.act = 'dept'; b.dataset.dept = id; b.setAttribute('aria-selected', shopDept === id);
+        if (icon) b.append(icon);
+        b.append(label);
+        if (n) b.insertAdjacentHTML('beforeend', `<span class="n">${n}</span>`);
+        bar.append(b);
+      };
+      mk('', 'הכול', list.filter(t => !t.done).length);
+      for (const [id, icon, label, , d] of depts) mk(id, label, list.filter(t => !t.done && aisleOf(t) === id).length, d ? iconEl(d) : document.createTextNode(icon));
+      const ed = document.createElement('button');
+      ed.className = 'ed'; ed.dataset.act = 'depts'; ed.textContent = '✏️ עריכת מחלקות';
+      bar.append(ed);
+      main.append(bar);
+      if (shopDept) list = list.filter(t => aisleOf(t) === shopDept);
+    }
+    if (!list.length) {
+      const d = depts.find(x => x[0] === shopDept);
+      main.insertAdjacentHTML('beforeend', `<div class="empty"><b>${state.view === 'shabbat' ? '🕯️' : state.view === 'shops' ? '🛍️' : '🛒'}</b><span class="msg"></span><br>כותבים למעלה מה צריך ולוחצים +</div>`);
+      main.querySelector('.empty .msg').textContent = d ? `אין עדיין כלום ב„${d[2]}”.` : 'הרשימה ריקה.';
+      return;
+    }
     const done = list.filter(t => t.done).length;
     main.insertAdjacentHTML('beforeend', `<div class="shopbar"><div class="bar"><i style="width:${done / list.length * 100}%"></i></div><span>${done} מתוך ${list.length} נקנו</span>${store() && isGrocery(state.view) && done < list.length ? `<button class="order" data-act="order">🛒 הזמנה ב${store().name}</button>` : ''}</div>`);
-    for (const [id, icon, label] of deptsFor(state.view)) {
+    for (const [id, icon, label] of depts) {
       const g = list.filter(t => aisleOf(t) === id).sort((a, b) => a.done - b.done || (a.id < b.id ? -1 : 1));
       if (g.length) main.append(section('aisle', `${icon} ${label}`, g, false));
     }
@@ -1542,7 +1612,7 @@
     if (all) el.querySelector('.catic').append(iconEl(catOf(t.cat)));
     const th = el.querySelector('.thumb');
     if (th) {
-      th.textContent = AISLE[aisleOf(t)].icon;
+      th.textContent = ''; th.append(deptIconEl(t));
       const ph = photoFor(t, 96);
       if (ph) { const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.src = ph.src; img.onerror = () => img.remove(); th.append(img); }
     }
@@ -1632,7 +1702,7 @@
     if (!v) return openEdit(null);
     // בנושא קניות: „2 חלב” → חלב, כמות 2. אותו מוצר שעוד לא נקנה → הכמות גדלה
     if (isShop(state.view)) {
-      const {name, qty} = parseQty(v), aisle = $('aisle').value;
+      const {name, qty} = parseQty(v), aisle = state.view === 'shops' && shopDept && !$('aisle').dataset.manual ? shopDept : $('aisle').value;
       const same = state.tasks.find(t => t.cat === state.view && t.title === name);
       if (same) { same.qty = same.done ? qty : (same.qty || 1) + qty; same.done = false; same.aisle = aisle; }
       else state.tasks.push({id: uid(), title: name, cat: state.view, qty, aisle, due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: false});
@@ -1784,6 +1854,8 @@
     if (btn.dataset.act === 'showdone') { showDone = !showDone; return render(); }
     if (btn.dataset.act === 'pins') return openPins(catOf(state.view));
     if (btn.dataset.act === 'order') return startOrder();
+    if (btn.dataset.act === 'dept') { shopDept = btn.dataset.dept; delete $('aisle').dataset.manual; render(); return; }
+    if (btn.dataset.act === 'depts') return openDepts();
     if (btn.dataset.act === 'rcam') return $('rcptCam').click();
     if (btn.dataset.act === 'rfile') return $('rcptFile').click();
     if (btn.dataset.act === 'calls') { const t = state.tasks.find(x => x.id === btn.closest('.item')?.dataset.id); return openCalls(t.title, contactsOf(t)); }
@@ -1821,7 +1893,7 @@
     const b = e.target.closest('.chip');
     if (!b) return;
     if (b.dataset.view === '+') { openSettings(); return $('newCat').focus(); }
-    state.view = b.dataset.view; showDone = false;
+    state.view = b.dataset.view; showDone = false; shopDept = '';
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
     render(); window.scrollTo(0, 0);
   });
@@ -1917,9 +1989,60 @@
   // ----- בחירת סמל או תמונה לנושא -----
   let newIcon = {icon: '📌'}, iconFor = null;   // iconFor: הנושא שעורכים, או newIcon לנושא חדש
   const showNewIcon = () => { $('newEmo').innerHTML = ''; $('newEmo').append(iconEl(newIcon)); };
-  function openIcon(c) {
+  // ----- עריכת המחלקות של „קניות אחרות” -----
+  let newDeptIcon = {icon: '🛍️'};
+  const showNewDeptIcon = () => { $('newDeptIcon').innerHTML = ''; $('newDeptIcon').append(iconEl(newDeptIcon)); };
+  function openDepts() { renderDeptsEdit(); $('deptDlg').showModal(); }
+  function renderDeptsEdit() {
+    const box = $('deptsEdit');
+    box.innerHTML = '';
+    for (const d of state.depts) {
+      const r = document.createElement('div');
+      r.className = 'catrow'; r.dataset.id = d.id;
+      r.innerHTML = '<button class="pick" data-act="icon" aria-label="החלפת הסמל"></button><input class="field" aria-label="שם המחלקה"><button data-act="del" aria-label="מחיקת המחלקה">🗑️</button>';
+      r.children[0].append(iconEl(d)); r.children[1].value = d.name;
+      box.append(r);
+    }
+  }
+  $('deptsEdit').addEventListener('change', e => {
+    const r = e.target.closest('.catrow'), d = state.depts.find(x => x.id === r.dataset.id);
+    d.name = r.children[1].value.trim() || d.name;
+    save(); render();
+  });
+  $('deptsEdit').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const d = state.depts.find(x => x.id === btn.closest('.catrow').dataset.id);
+    if (btn.dataset.act === 'icon') return openIcon(d, 'מחלקה');
+    if (state.depts.length === 1) return toast('צריך להשאיר לפחות מחלקה אחת');
+    const items = state.tasks.filter(t => t.cat === 'shops' && aisleOf(t) === d.id);
+    const to = state.depts.find(x => x.id === 'misc' && x !== d) || state.depts.find(x => x !== d);
+    if (!confirm(items.length ? `למחוק את „${d.name}”? ${items.length} הפריטים שבה יעברו ל„${to.name}”.` : `למחוק את „${d.name}”?`)) return;
+    items.forEach(t => t.aisle = to.id);
+    for (const n in state.history) if (state.history[n] === d.id) delete state.history[n];
+    state.depts = state.depts.filter(x => x !== d);
+    if (shopDept === d.id) shopDept = '';
+    save(); renderDeptsEdit(); render();
+  });
+  $('addDept').onclick = () => {
+    const name = $('newDept').value.trim();
+    if (!name) return $('newDept').focus();
+    const d = {id: uid(), icon: newDeptIcon.icon, name};
+    if (newDeptIcon.img) d.img = newDeptIcon.img;
+    // לפני „שונות”, כדי ש„שונות” יישאר אחרון
+    const at = state.depts.findIndex(x => x.id === 'misc');
+    state.depts.splice(at < 0 ? state.depts.length : at, 0, d);
+    save(); renderDeptsEdit(); render();
+    $('newDept').value = ''; newDeptIcon = {icon: '🛍️'}; showNewDeptIcon();
+    toast(`המחלקה „${name}” נוספה`);
+  };
+  $('newDept').addEventListener('keydown', e => { if (e.key === 'Enter') $('addDept').click(); });
+  $('newDeptIcon').onclick = () => openIcon(newDeptIcon, 'מחלקה');
+  $('deptClose').onclick = () => $('deptDlg').close();
+
+  function openIcon(c, kind = 'נושא') {
     iconFor = c;
-    $('iconTitle').textContent = c === newIcon ? 'סמל לנושא החדש' : `סמל ל„${c.name}”`;
+    $('iconTitle').textContent = c === newIcon || c === newDeptIcon ? `סמל ל${kind} החדש${kind === 'מחלקה' ? 'ה' : ''}` : `סמל ל„${c.name}”`;
     $('iconShow').innerHTML = ''; $('iconShow').append(iconEl(c));
     $('iconText').value = '';
     $('iconDlg').showModal();
@@ -1929,7 +2052,9 @@
     if (img) iconFor.img = img; else delete iconFor.img;
     $('iconDlg').close();
     if (iconFor === newIcon) return showNewIcon();
+    if (iconFor === newDeptIcon) return showNewDeptIcon();
     save(); renderCatsEdit(); render();
+    if ($('deptDlg').open) renderDeptsEdit();
   }
   $('newEmo').onclick = () => openIcon(newIcon);
   $('emojis').innerHTML = EMOJIS.map(e => `<button>${e}</button>`).join('');
@@ -2127,7 +2252,7 @@
   const getRemote = c => rpc('lo_lishkoach_get', {p_code: c});
   const putRemote = (c, d) => rpc('lo_lishkoach_put', {p_code: c, p_data: d});
 
-  const localDoc = () => ({v: 1, tasks: state.tasks, cats: state.cats, gone: state.gone, people: state.people, history: state.history, photos: state.photos, photoTimes: state.photoTimes});
+  const localDoc = () => ({v: 1, tasks: state.tasks, cats: state.cats, gone: state.gone, people: state.people, history: state.history, photos: state.photos, photoTimes: state.photoTimes, depts: state.depts});
 
   // מיזוג: לכל משימה ולכל נושא מנצח השינוי האחרון. מה שנמחק אחרי השינוי האחרון שלו – לא חוזר.
   function mergeDocs(a, b) {
@@ -2139,6 +2264,9 @@
     // משימות ממוינות לפי מזהה (סדר ההוספה); נושאים נשארים בסדר שלהם, וחדשים נוספים בסוף
     const mergeList = (x = [], y = [], sort) => {
       const map = new Map();
+      // נושאים ומחלקות: הסדר של הצד שהשתנה אחרון
+      const newest = l => Math.max(0, ...l.map(it => it.u || 0));
+      if (!sort && newest(y) > newest(x)) [x, y] = [y, x];
       for (const it of [...x, ...y]) {
         const cur = map.get(it.id);
         if (!cur || (it.u || 0) > (cur.u || 0)) map.set(it.id, it);
@@ -2148,6 +2276,8 @@
     };
     let cats = mergeList(a.cats, b.cats, false);
     if (!cats.length) cats = a.cats;
+    let depts = mergeList(a.depts, b.depts, false);
+    if (!depts.length) depts = a.depts;
     // תמונות מוצרים: לכל שם מנצח השינוי האחרון (src ריק = הוסרה)
     const photos = {}, photoTimes = {};
     for (const n of new Set([...Object.keys(a.photos || {}), ...Object.keys(b.photos || {}), ...Object.keys(a.photoTimes || {}), ...Object.keys(b.photoTimes || {})])) {
@@ -2156,11 +2286,12 @@
       const src = ta >= tb ? (a.photos || {})[n] : (b.photos || {})[n];
       if (src) photos[n] = src;
     }
-    return {v: 1, tasks: mergeList(a.tasks, b.tasks, true), cats, gone, people: {...(b.people || {}), ...(a.people || {})}, history: {...(b.history || {}), ...(a.history || {})}, photos, photoTimes};
+    return {v: 1, tasks: mergeList(a.tasks, b.tasks, true), cats, gone, people: {...(b.people || {}), ...(a.people || {})}, history: {...(b.history || {}), ...(a.history || {})}, photos, photoTimes, depts};
   }
   function applyDoc(d) {
     state.tasks = d.tasks; state.cats = d.cats; state.gone = d.gone; state.people = d.people;
     state.history = d.history || {}; state.photos = d.photos || {}; state.photoTimes = d.photoTimes || {};
+    if (d.depts?.length) state.depts = d.depts;
     rememberSaved();
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
     planReminders();
