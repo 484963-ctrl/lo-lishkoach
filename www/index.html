@@ -89,6 +89,7 @@
     .itic{border:0;padding:0;position:relative;cursor:pointer}
     .itic .cimg{width:100%;height:100%;border-radius:0;object-fit:cover}
     .itic .real{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    .thumb .art{position:absolute;inset:0;width:100%;height:100%}
     .item.done .itic{opacity:.45;filter:grayscale(1)}
     .meta .topic{background:hsl(var(--h,250) 75% 94%);color:var(--ink)}
     .chip > span:first-child,.chip > .cimg{font-size:1.15em}
@@ -560,7 +561,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.6';
+  const APP_VERSION = '2.7';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -668,7 +669,24 @@
 
   const catOf = id => state.cats.find(c => c.id === id) || state.cats[0];
   // הסמל של נושא: תמונה שהעליתם, ואם אין – האימוג׳י
+  // ----- ציור אוטומטי: ציור שמתאים לשם (בתחילת מילה, כמו בסמלים) מוצג במקום האימוג׳י -----
+  const reEsc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ART_RES = (window.ART || []).map(a => {
+    const long = a.words.filter(w => w.trim().length > 2).map(reEsc), short = a.words.filter(w => w.trim().length <= 2).map(w => reEsc(w.trim()));
+    const parts = [];
+    if (long.length) parts.push('(^|[\\s"\'(\\-])[והבלמשכ]{0,2}(' + long.join('|') + ')');
+    if (short.length) parts.push('(^|[\\s"\'(\\-])(' + short.join('|') + ')(?=[\\s,.]|$)');
+    return [a, new RegExp(parts.join('|'))];
+  });
+  const artAuto = name => { const t = (name || '') + ' '; return ART_RES.find(([, re]) => re.test(t))?.[0] || null; };
+  // רשימת הציורים לבחירה: המתאימים לשם ראשונים
+  window.artFor = name => { const t = (name || '') + ' ', hit = a => ART_RES.find(([x]) => x === a)?.[1].test(t); return [...(window.ART || []).filter(hit), ...(window.ART || []).filter(a => !hit(a))].map(a => ({...a, match: hit(a)})); };
+  const artCache = {};
+  const artSrc = a => artCache[a.id] ||= artUrl(a);
+  const artImg = (a, cls) => { const img = new Image(); img.className = cls; img.alt = ''; img.src = artSrc(a); return img; };
   function iconEl(c) {
+    // בלי תמונה, ובלי אימוג׳י שנבחר במפורש: ציור שמתאים לשם הנושא
+    if (!c.img && !c.noart && c.name) { const a = artAuto(c.name); if (a) return artImg(a, 'cimg'); }
     // נושא שנשאר עם 📌 (ברירת המחדל): סמל לפי השם שלו, למשל „בית מרקחת” → 💊
     if (!c.img) { const sp = document.createElement('span'); sp.textContent = (!c.icon || c.icon === '📌') && c.name ? guessIcon(c.name) || '📌' : c.icon; return sp; }
     const img = new Image();
@@ -708,7 +726,6 @@
     ['📅', ['פגישה', 'תור ', 'תור ל']], ['🏠', ['בית', 'דירה', 'שכירות']],
   ];
   // מתאים רק בתחילת מילה (אפשר עם ו/ה/ב/ל/מ/ש/כ לפניה), כדי ש„ים” לא יתאים לכל מילה ברבים
-  const reEsc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // מילה של 2 אותיות (תה, דג) רק כמילה שלמה; ארוכה יותר – גם עם אותיות שימוש לפניה („לפסטה”, „והחלב”)
   const ICON_RES = ICONS.map(([icon, words]) => {
     const long = words.filter(w => w.trim().length > 2).map(reEsc), short = words.filter(w => w.trim().length <= 2).map(w => reEsc(w.trim()));
@@ -1691,7 +1708,8 @@
     if (ic) {
       const g = guessIcon(t.title), c = catOf(t.cat);
       ic.style.setProperty('--h', hueOf(c.id));
-      if (g) ic.textContent = g; else ic.append(iconEl(c));
+      const a = artAuto(t.title);
+      if (a) ic.append(artImg(a, 'real')); else if (g) ic.textContent = g; else ic.append(iconEl(c));
       // תמונה אמיתית שבחרו לפריט (לפי השם, כמו בקניות) – במקום הסמל
       const ph = photoFor(t, 96);
       if (ph) { const img = new Image(); img.className = 'real'; img.alt = ''; img.loading = 'lazy'; img.src = ph.src; img.onerror = () => img.remove(); ic.append(img); }
@@ -1700,7 +1718,8 @@
     if (th) {
       th.textContent = '';
       const g = guessIcon(t.title);
-      if (g) th.textContent = g; else th.append(deptIconEl(t));
+      const a = artAuto(t.title);
+      if (a) th.append(artImg(a, 'art')); else if (g) th.textContent = g; else th.append(deptIconEl(t));
       const ph = photoFor(t, 96);
       if (ph) { const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.src = ph.src; img.onerror = () => img.remove(); th.append(img); }
     }
@@ -2153,6 +2172,8 @@
   }
   function setIcon(icon, img) {
     if (icon) iconFor.icon = icon;
+    // אימוג׳י שנבחר במפורש נשאר, גם אם יש ציור שמתאים לשם
+    if (img) delete iconFor.noart; else iconFor.noart = true;
     if (img) iconFor.img = img; else delete iconFor.img;
     $('iconDlg').close();
     if (iconFor === newIcon) return showNewIcon();
