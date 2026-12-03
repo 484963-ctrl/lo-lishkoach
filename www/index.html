@@ -63,12 +63,13 @@
 
     main{padding:0 16px}
     .group{margin-top:14px}
-    .group h2{margin:0 4px 6px;font-size:.85em;font-weight:700;color:var(--muted);display:flex;gap:6px;align-items:center}
+    .group h2{margin:0 4px 6px;font-size:.88em;font-weight:700;color:var(--muted);display:flex;gap:6px;align-items:center}
+    .group h2 .cimg{width:1.3em;height:1.3em}
     .group.late h2{color:var(--late)}
     .group.today h2{color:var(--today)}
     .group h2 button{border:0;background:none;padding:0;font-weight:700;color:inherit}
     .card{background:var(--surface);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
-    .item{display:flex;align-items:center;gap:6px;min-height:58px;padding:0 4px 0 10px;border-top:1px solid var(--line)}
+    .item{display:flex;align-items:center;gap:8px;min-height:60px;padding:0 4px 0 10px;border-top:1px solid var(--line)}
     .item:first-child{border-top:0}
     .check{flex:none;width:44px;height:44px;border:0;background:none;display:grid;place-items:center;padding:0}
     .box{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;transition:.15s}
@@ -83,6 +84,13 @@
     .meta .due.late{background:var(--late-soft);color:var(--late);font-weight:700}
     .meta .due.today{background:var(--today-soft);color:var(--today);font-weight:700}
     .catic{flex:none;font-size:1.15em}
+    /* סמל צבעוני ליד כל פריט, לפי השם שלו (🍕, 🫓, 💳...) */
+    .itic{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:1.35em;background:hsl(var(--h,250) 75% 94%);overflow:hidden}
+    .itic .cimg{width:100%;height:100%;border-radius:0;object-fit:cover}
+    .item.done .itic{opacity:.45;filter:grayscale(1)}
+    .meta .topic{background:hsl(var(--h,250) 75% 94%);color:var(--ink)}
+    .chip > span:first-child,.chip > .cimg{font-size:1.15em}
+    @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .itic,:root:not([data-theme="light"]) .meta .topic{background:hsl(var(--h,250) 30% 24%)}}
     .link{flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;text-decoration:none;font-size:1.1em}
     .link:active{background:var(--line)}
     .link small{font-size:.6em;font-weight:700;margin-right:1px}
@@ -540,7 +548,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.3';
+  const APP_VERSION = '2.4';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -649,11 +657,62 @@
   const catOf = id => state.cats.find(c => c.id === id) || state.cats[0];
   // הסמל של נושא: תמונה שהעליתם, ואם אין – האימוג׳י
   function iconEl(c) {
-    if (!c.img) { const sp = document.createElement('span'); sp.textContent = c.icon || '📌'; return sp; }
+    // נושא שנשאר עם 📌 (ברירת המחדל): סמל לפי השם שלו, למשל „בית מרקחת” → 💊
+    if (!c.img) { const sp = document.createElement('span'); sp.textContent = (!c.icon || c.icon === '📌') && c.name ? guessIcon(c.name) || '📌' : c.icon; return sp; }
     const img = new Image();
     img.className = 'cimg'; img.alt = ''; img.src = c.img;
     return img;
   }
+  // ----- סמלים לפי מילים: לנושאים ולפריטים („מגשי פיצה” → 🍕, „לשלם ארנונה” → 💳) -----
+  // לפי הסדר: הראשון שמתאים. מילים קצרות מתאימות גם בתוך מילה ארוכה יותר („פית” → „פיתות”)
+  const ICONS = [
+    ['🍕', ['פיצ']], ['🫓', ['פית', 'לאפה', 'טורטי']], ['🍝', ['פסטה', 'ספגטי', 'מקרוני', 'אטריות', 'לזניה']], ['🥫', ['רוטב', 'שימורים', 'קטשופ', 'רסק']],
+    ['🧀', ['גבינ', 'קוטג', 'מוצרל', 'פרמזן']], ['🥛', ['חלב', 'לבן', 'יוגורט', 'שמנת', 'מעדנ']], ['🥚', ['ביצ']], ['🧈', ['חמאה', 'מרגרינ']],
+    ['🍞', ['לחם', 'לחמני', 'חלה', 'חלות', 'בגט', 'מאפ']], ['🥐', ['קרואסו', 'בורקס', 'רוגלך']], ['🍩', ['סופגני', 'דונאט']], ['🎂', ['עוגה', 'עוגות', 'יום הולדת', 'יומולדת']],
+    ['🍪', ['עוגיות', 'עוגיה']], ['🍫', ['שוקולד', 'שוקו']], ['🍬', ['ממתק', 'סוכרי', 'סוכריות']], ['🍦', ['גלידה', 'ארטיק']], ['🍿', ['פופקורן', 'במבה', 'ביסלי', 'חטיף']],
+    ['🍗', ['עוף', 'שניצל', 'פרגי', 'כרעיים', 'שוקיים', 'הודו']], ['🥩', ['בשר', 'סטייק', 'אנטריקוט', 'קבב', 'המבורגר', 'טחון']], ['🥣', ['דגני', 'קורנפלקס', 'גרנולה']], ['🐟', ['דג', 'דגים', 'סלמון', 'טונה']],
+    ['🍅', ['עגבני']], ['🥒', ['מלפפ', 'חמוצים']], ['🥕', ['גזר']], ['🧅', ['בצל']], ['🧄', ['שום']], ['🥔', ['תפוח אדמה', 'תפוחי אדמה', 'תפו"א', 'לביבות', 'צ\'יפס']],
+    ['🌽', ['תירס']], ['🥑', ['אבוקדו']], ['🍋', ['לימון']], ['🍌', ['בננ']], ['🍎', ['תפוח', 'תפוחים']], ['🍊', ['תפוז', 'קלמנטינ', 'מנדרינ']], ['🍇', ['ענב']],
+    ['🍓', ['תות']], ['🍉', ['אבטיח']], ['🍈', ['מלון']], ['🥬', ['ירק', 'חסה', 'כרוב', 'פטרוזיליה', 'כוסברה', 'שמיר', 'סלט']], ['🍎', ['פירות', 'פרי']],
+    ['🍚', ['אורז', 'קוסקוס', 'פתיתים']], ['🫙', ['חומוס', 'טחינה', 'ממרח', 'ריבה', 'דבש', 'מטבוחה']], ['🫒', ['זית', 'שמן']],
+    ['☕', ['קפה', 'נס קפה']], ['🍵', ['תה']], ['🍷', ['יין', 'קידוש', 'תירוש']], ['🍺', ['בירה']], ['🧃', ['מיץ']], ['💧', ['מים מינרלים', 'בקבוקי מים', 'מים']], ['🥤', ['שתיי', 'קולה', 'סודה', 'משקה']],
+    ['🍲', ['בישול', 'לבשל', 'מרק ', 'מרקים', 'חמין', 'צ\'ולנט', 'תבשיל', 'אוכל']], ['📖', ['מתכון']],
+    ['🍽️', ['חד פעמי', 'חד-פעמי', 'חד"פ', 'צלחות', 'סכו"ם', 'מגשים', 'מגש']], ['🧻', ['מפיות', 'נייר טואלט', 'נייר סופג', 'טישו']], ['🧼', ['סבון', 'שמפו', 'תמרוק', 'תמרוקים']],
+    ['🧽', ['ניקיון', 'לנקות', 'אקונומיקה', 'ספוג', 'מטלית', 'נוזל כלים']], ['🧺', ['כביסה', 'מרכך', 'אבקת כביסה']], ['🗑️', ['זבל', 'פח ', 'שקיות']],
+    ['🕎', ['חנוכ']], ['🕯️', ['נרות', 'נר ', 'שבת']], ['🎭', ['פורים', 'תחפוש', 'משלוח מנות']], ['🍷', ['פסח', 'ליל הסדר']], ['🌿', ['סוכה', 'סוכות', 'ארבעת המינים']], ['🍯', ['ראש השנה']],
+    ['🎉', ['מסיבה', 'מסיבת', 'אירוע', 'חגיגה', 'בר מצווה', 'בת מצווה', 'חתונה', 'ברית']], ['🎈', ['בלונים', 'בלון']], ['🎁', ['מתנה', 'מתנות']],
+    ['🕍', ['בית כנסת', 'בית הכנסת', 'תפילה', 'סידור', 'תפילין', 'טלית']], ['📜', ['תורה', 'שיעור תורה']],
+    ['💊', ['מרקחת', 'פארם', 'תרופ', 'ויטמי', 'מרשם']], ['🩺', ['רופא', 'קופת חולים', 'בדיקת דם', 'בדיקות', 'מרפאה']], ['🦷', ['שיניים', 'רופא שיניים']], ['👓', ['משקפ', 'אופטיק']],
+    ['💈', ['תספורת', 'מספרה']], ['🚗', ['רכב', 'אוטו', 'טסט', 'מוסך', 'צמיגים', 'טיפול לרכב']], ['⛽', ['דלק', 'תדלוק']], ['🅿️', ['חניה']],
+    ['💡', ['חשמל', 'נורה', 'חברת החשמל']], ['🔥', ['גז ', 'בלון גז']], ['🚰', ['מים חשבון', 'חשבון מים', 'תאגיד המים']], ['🏛️', ['ארנונה', 'עירייה', 'מועצה']],
+    ['🎟️', ['מפעל הפיס', 'לוטו', 'פיס', 'הגרלה', 'כרטיס']], ['💳', ['לשלם', 'תשלום', 'חשבון', 'אשראי', 'העברה', 'צ\'ק']], ['🏦', ['בנק', 'משכנתא', 'הלוואה']],
+    ['📄', ['ביטוח', 'טופס', 'מסמך', 'חוזה', 'דוח']], ['🧾', ['קבלה', 'קבלות', 'חשבונית']], ['📞', ['להתקשר', 'טלפון ל', 'לשאול']], ['✉️', ['מייל', 'לשלוח', 'מכתב', 'דואר']],
+    ['📦', ['חבילה', 'משלוח', 'אליאקספרס', 'הזמנה']], ['🛍️', ['מקס סטוק', 'קניון', 'חנות', 'קניות']], ['🛒', ['סופר', 'מכולת', 'רמי לוי', 'שופרסל']],
+    ['🏫', ['בית ספר', 'בית הספר', 'גן ', 'גננת', 'מורה', 'אסיפת הורים']], ['📚', ['שיעורי בית', 'ספרים', 'ספר', 'מחברת', 'לימוד']], ['✏️', ['עט ', 'עטים', 'עפרונ', 'קלמר']],
+    ['🔨', ['שיפוץ', 'תיקון', 'לתקן', 'בנייה', 'קבלן', 'טיח', 'ריצוף']], ['🔌', ['חשמלאי', 'מטען', 'כבל', 'שקע']], ['🔧', ['אינסטלטור', 'ברז', 'נזילה', 'כלי עבודה']], ['🎨', ['צבע', 'צביעה', 'צייר']],
+    ['❄️', ['מזגן', 'מקרר']], ['🌱', ['גינה', 'עציץ', 'צמח', 'דשא']], ['✈️', ['טיסה', 'טיול', 'נסיעה', 'דרכון']], ['🏖️', ['חופשה', 'חוף', 'בריכה']], ['🏨', ['מלון', 'צימר']],
+    ['🐶', ['כלב', 'וטרינר']], ['🐱', ['חתול']], ['👶', ['תינוק', 'חיתול', 'מטרנה', 'מוצץ']], ['👕', ['בגד', 'חולצ', 'מכנס', 'שמלה', 'מעיל']], ['👟', ['נעל', 'סנדל']],
+    ['📱', ['פלאפון', 'סמארטפון', 'אייפון']], ['💻', ['מחשב', 'לפטופ', 'מדפסת']], ['🏃', ['ספורט', 'חדר כושר', 'ריצה']], ['🎵', ['חוג', 'נגינה', 'שיר']],
+    ['📅', ['פגישה', 'תור ', 'תור ל']], ['🏠', ['בית', 'דירה', 'שכירות']],
+  ];
+  // מתאים רק בתחילת מילה (אפשר עם ו/ה/ב/ל/מ/ש/כ לפניה), כדי ש„ים” לא יתאים לכל מילה ברבים
+  const reEsc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // מילה של 2 אותיות (תה, דג) רק כמילה שלמה; ארוכה יותר – גם עם אותיות שימוש לפניה („לפסטה”, „והחלב”)
+  const ICON_RES = ICONS.map(([icon, words]) => {
+    const long = words.filter(w => w.trim().length > 2).map(reEsc), short = words.filter(w => w.trim().length <= 2).map(w => reEsc(w.trim()));
+    const parts = [];
+    if (long.length) parts.push('(^|[\\s"\'(\\-])[והבלמשכ]{0,2}(' + long.join('|') + ')');
+    if (short.length) parts.push('(^|[\\s"\'(\\-])(' + short.join('|') + ')(?=[\\s,.]|$)');
+    return [icon, new RegExp(parts.join('|'))];
+  });
+  function guessIcon(text) {
+    const t = (text || '') + ' ';
+    for (const [icon, re] of ICON_RES) if (re.test(t)) return icon;
+    return '';
+  }
+  // גוון קבוע לכל נושא, לרקע של הסמלים
+  const hueOf = id => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+
   // ----- קישורים: לכל משימה ולכל נושא, כל קישור עם שם -----
   // משימות מגרסאות קודמות שמרו קישור אחד בשדה link
   const linksOf = o => (o.links || (o.link ? [{name: '', url: o.link}] : [])).filter(l => /^https?:\/\//.test(l.url || ''));
@@ -1604,15 +1663,23 @@
     el.className = 'item' + (t.done ? ' done' : '');
     el.dataset.id = t.id;
     el.innerHTML = `<button class="check" data-act="toggle" aria-label="בוצע"><span class="box"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>`
-      + (all ? `<span class="catic"></span>` : '')
+      + (all || !isShop(t.cat) ? `<span class="itic"></span>` : '')
       + (!all && isShop(t.cat) ? `<button class="thumb" data-act="photo" aria-label="תמונה"></button>` : '')
       + `<button class="open" data-act="edit"><span class="title"></span><span class="meta"></span></button>`
       + (!all && isGrocery(t.cat) && store() ? `<button class="store" data-act="store" aria-label="חיפוש ב${store().name}" title="חיפוש ב${store().name}"><b>${store().short}</b></button>` : '')
       + (!all && isShop(t.cat) ? ((t.qty || 1) > 1 ? `<button class="qty" data-act="qty" aria-label="כמות">×${t.qty}</button>` : t.done ? '' : `<button class="qty one" data-act="qty" aria-label="להוסיף כמות">+</button>`) : '');
-    if (all) el.querySelector('.catic').append(iconEl(catOf(t.cat)));
+    // סמל לפי שם הפריט, ואם אין – הסמל של הנושא
+    const ic = el.querySelector('.itic');
+    if (ic) {
+      const g = guessIcon(t.title), c = catOf(t.cat);
+      ic.style.setProperty('--h', hueOf(c.id));
+      if (g) ic.textContent = g; else ic.append(iconEl(c));
+    }
     const th = el.querySelector('.thumb');
     if (th) {
-      th.textContent = ''; th.append(deptIconEl(t));
+      th.textContent = '';
+      const g = guessIcon(t.title);
+      if (g) th.textContent = g; else th.append(deptIconEl(t));
       const ph = photoFor(t, 96);
       if (ph) { const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.src = ph.src; img.onerror = () => img.remove(); th.append(img); }
     }
@@ -1621,6 +1688,8 @@
     if (t.due) tag((t.remind >= 0 ? '🔔 ' : '') + dueText(t), 'due' + (isLate(t) ? ' late' : t.due === today() ? ' today' : ''));
     if (t.repeat) tag('🔁 ' + REPEAT[t.repeat]);
     if (all && (t.qty || 1) > 1) tag('×' + t.qty);
+    // במסך „הכול”: לאיזה נושא הפריט שייך
+    if (all) { const c = catOf(t.cat); tag(c.name, 'topic'); meta.lastChild.style.setProperty('--h', hueOf(c.id)); meta.lastChild.prepend(iconEl(c), ' '); }
     if (t.who) tag('👤 ' + t.who);
     if (t.done && t.doneBy) tag('✓ ' + t.doneBy);
     if (t.notes) tag('📝 ' + (t.notes.length > 30 ? t.notes.slice(0, 30) + '…' : t.notes));
@@ -1978,7 +2047,7 @@
   $('addCat').onclick = () => {
     const name = $('newCat').value.trim();
     if (!name) return $('newCat').focus();
-    const c = {id: uid(), icon: newIcon.icon, name};
+    const c = {id: uid(), icon: newIcon.icon === '📌' && !newIcon.img ? guessIcon(name) || '📌' : newIcon.icon, name};
     if (newIcon.img) c.img = newIcon.img;
     state.cats.push(c); state.view = c.id;
     save(); renderCatsEdit(); render();
