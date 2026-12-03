@@ -86,7 +86,9 @@
     .catic{flex:none;font-size:1.15em}
     /* סמל צבעוני ליד כל פריט, לפי השם שלו (🍕, 🫓, 💳...) */
     .itic{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:1.35em;background:hsl(var(--h,250) 75% 94%);overflow:hidden}
+    .itic{border:0;padding:0;position:relative;cursor:pointer}
     .itic .cimg{width:100%;height:100%;border-radius:0;object-fit:cover}
+    .itic .real{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     .item.done .itic{opacity:.45;filter:grayscale(1)}
     .meta .topic{background:hsl(var(--h,250) 75% 94%);color:var(--ink)}
     .chip > span:first-child,.chip > .cimg{font-size:1.15em}
@@ -548,7 +550,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.4';
+  const APP_VERSION = '2.5';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -1137,6 +1139,8 @@
   // ירקות ופירות, ומוצר כללי במילה אחת („חלב”): התמונה המובנית. מוצר עם פרטים („חלב תנובה 3%”): מחפשים את המוצר עצמו
   const keepBuiltin = t => builtinPhoto(t.title) && (t.aisle === 'veg' || !t.title.includes(' '));
   function photoFor(t, size) {
+    // משימה רגילה (לא קניות): רק תמונה שבחרו בעצמם
+    if (!isShop(t.cat)) return state.photos[t.title] ? {src: state.photos[t.title], mine: true} : null;
     if (state.photos[t.title]) return {src: state.photos[t.title], mine: true};
     const b = builtinPhoto(t.title);
     if (b && (keepBuiltin(t) || !autoPhotos[t.title]?.src)) return {src: photoUrl(b[1], size), credit: b[2]};
@@ -1220,7 +1224,7 @@
   function openPhoto(t) {
     photoItem = t;
     const ph = photoFor(t, 800), big = $('picBig');
-    big.textContent = deptIcon(t);
+    big.textContent = guessIcon(t.title) || (isShop(t.cat) ? deptIcon(t) : catOf(t.cat).icon || '📌');
     if (ph) { const img = new Image(); img.alt = t.title; img.src = ph.src; img.onerror = () => img.remove(); big.append(img); }
     $('picName').textContent = t.title;
     $('picCredit').innerHTML = ph && ph.credit
@@ -1663,7 +1667,7 @@
     el.className = 'item' + (t.done ? ' done' : '');
     el.dataset.id = t.id;
     el.innerHTML = `<button class="check" data-act="toggle" aria-label="בוצע"><span class="box"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>`
-      + (all || !isShop(t.cat) ? `<span class="itic"></span>` : '')
+      + (all || !isShop(t.cat) ? `<button class="itic" data-act="photo" aria-label="תמונה לפריט" title="לחיצה: תמונה אמיתית"></button>` : '')
       + (!all && isShop(t.cat) ? `<button class="thumb" data-act="photo" aria-label="תמונה"></button>` : '')
       + `<button class="open" data-act="edit"><span class="title"></span><span class="meta"></span></button>`
       + (!all && isGrocery(t.cat) && store() ? `<button class="store" data-act="store" aria-label="חיפוש ב${store().name}" title="חיפוש ב${store().name}"><b>${store().short}</b></button>` : '')
@@ -1674,6 +1678,9 @@
       const g = guessIcon(t.title), c = catOf(t.cat);
       ic.style.setProperty('--h', hueOf(c.id));
       if (g) ic.textContent = g; else ic.append(iconEl(c));
+      // תמונה אמיתית שבחרו לפריט (לפי השם, כמו בקניות) – במקום הסמל
+      const ph = photoFor(t, 96);
+      if (ph) { const img = new Image(); img.className = 'real'; img.alt = ''; img.loading = 'lazy'; img.src = ph.src; img.onerror = () => img.remove(); ic.append(img); }
     }
     const th = el.querySelector('.thumb');
     if (th) {
