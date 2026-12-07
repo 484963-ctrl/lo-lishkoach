@@ -169,6 +169,16 @@
     .depts button .n{font-size:.85em;opacity:.75}
     .depts .ed{background:var(--accent-soft);color:var(--accent-ink);box-shadow:none}
     .depts .cimg{width:1.2em;height:1.2em}
+    /* מחירים: מחיר בצד שמאל של כל פריט, וסיכום בסוף הרשימה */
+    .price{flex:none;border:0;border-radius:10px;padding:6px 10px;background:#e8f7ee;color:#1d8a4f;font-weight:700;font-size:.9em;white-space:nowrap;direction:ltr}
+    .price.none{background:none;color:var(--muted);font-weight:500;border:1.5px dashed var(--line)}
+    .price small{font-weight:500;opacity:.75;font-size:.8em}
+    .item.done .price{opacity:.55;text-decoration:line-through}
+    .totals{margin-top:14px;background:var(--surface);box-shadow:var(--shadow);border-radius:16px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+    .totals b{font-size:1.35em;color:#1d8a4f;direction:ltr}
+    .totals span{color:var(--muted);font-size:.88em}
+    .pins .money{background:#e8f7ee;color:#1d8a4f}
+    @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .price,:root:not([data-theme="light"]) .pins .money{background:#1d3327;color:#5ad593}:root:not([data-theme="light"]) .totals b{color:#5ad593}}
     /* הזמנה אונליין (רמי לוי) */
     .store{flex:none;width:40px;height:40px;border:0;border-radius:10px;background:none;display:grid;place-items:center;padding:0}
     .store b{width:28px;height:28px;border-radius:8px;background:#e30613;color:#fff;font-size:.62em;display:grid;place-items:center;letter-spacing:-.02em}
@@ -298,9 +308,11 @@
       <label for="fCat">נושא</label>
       <select id="fCat"></select>
       <div class="two" id="shopFields" hidden>
-        <div><label for="fQty">כמות</label><input class="field" id="fQty" type="number" min="1" max="99" inputmode="numeric"></div>
-        <div><label for="fAisle">מחלקה בסופר</label><select id="fAisle"></select></div>
+        <div><label for="fQty">כמות</label><input class="field" id="fQty" type="number" min="1" max="999" inputmode="numeric"></div>
+        <div id="priceWrap"><label for="fPrice">מחיר ליחידה (₪)</label><input class="field" id="fPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" dir="ltr"></div>
+        <div id="aisleWrap"><label for="fAisle">מחלקה בסופר</label><select id="fAisle"></select></div>
       </div>
+      <div class="status" id="priceNote"></div>
       <div class="two">
         <div><label for="fDate">תאריך</label><input class="field" type="date" id="fDate"></div>
         <div><label for="fTime">שעה</label><input class="field" type="time" id="fTime"></div>
@@ -457,6 +469,19 @@
   <input type="file" id="anyFile" multiple hidden>
   <input type="file" id="camFile" accept="image/*" capture="environment" hidden>
 
+  <!-- מחיר לפריט: מחיר ליחידה וכמות -->
+  <dialog id="priceDlg">
+    <form class="sheet" id="priceForm" method="dialog">
+      <h3 id="priceTitle">💰 מחיר</h3>
+      <div class="two">
+        <div><label for="pPrice">מחיר ליחידה (₪)</label><input class="field" id="pPrice" type="number" min="0" step="0.01" inputmode="decimal" dir="ltr" placeholder="0"></div>
+        <div><label for="pQty">כמות</label><input class="field" id="pQty" type="number" min="1" max="999" inputmode="numeric" dir="ltr"></div>
+      </div>
+      <div class="status" id="pSum"></div>
+      <div class="row"><button class="primary" id="pSave">שמירה</button><button type="button" id="pClear">בלי מחיר</button><button type="button" id="pCancel">ביטול</button></div>
+    </form>
+  </dialog>
+
   <!-- הערות בחלון גדול, לטקסט ארוך -->
   <dialog id="notesDlg">
     <div class="sheet">
@@ -561,7 +586,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.7';
+  const APP_VERSION = '2.8';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -1586,7 +1611,59 @@
       if (!showDone) sec.querySelector('.card').remove();
       main.append(sec);
     }
+    if (!all && pricesOn(cat)) main.append(totalsBar(list));
   }
+
+  // ----- מחירים ועלויות -----
+  // מחירים מוצגים בנושא שהדליקו בו „💰 מחירים”, או שהשם שלו מדבר על כסף, או שכבר יש בו מחיר
+  const MONEY_WORDS = /עלוי|מחיר|תקציב|הוצא|כמה עולה|חשבון/;
+  const pricesOn = c => c && (c.prices === true || (c.prices !== false && (MONEY_WORDS.test(c.name) || state.tasks.some(t => t.cat === c.id && t.price > 0))));
+  // כמות: מה שנקבע, ואם לא – מספר בתחילת השם („17 מגשי פיצה” = 17)
+  const qtyOf = t => t.qty || +((t.title.match(/^(\d{1,4})\s/) || [])[1]) || 1;
+  const lineCost = t => (t.price > 0 ? t.price * qtyOf(t) : 0);
+  const money = n => '₪' + (Math.round(n * 100) / 100).toLocaleString('he-IL', {maximumFractionDigits: 2});
+  // „פיתות 45₪”, „₪45”, „45 ש"ח” → מחיר
+  function parsePrice(text) {
+    const re = /(?:₪\s*(\d+(?:[.,]\d{1,2})?))|(?:(\d+(?:[.,]\d{1,2})?)\s*(?:₪|ש"ח|ש״ח|שח|שקלים|שקל)(?=\s|$))/;
+    const m = text.match(re);
+    if (!m) return {text, price: undefined};
+    return {text: text.replace(re, ' ').replace(/\s+/g, ' ').trim(), price: +(m[1] || m[2]).replace(',', '.')};
+  }
+  // סיכום בסוף הרשימה: כמה הכול, כמה כבר נקנה, כמה נשאר
+  function totalsBar(list) {
+    const all = list.reduce((s, t) => s + lineCost(t), 0), done = list.filter(t => t.done).reduce((s, t) => s + lineCost(t), 0);
+    const missing = list.filter(t => !(t.price > 0)).length;
+    const d = document.createElement('div');
+    d.className = 'totals';
+    d.innerHTML = `<span>💰 סה״כ</span><b></b>` + (done ? `<span>נקנה/שולם: <bdi dir="ltr">${money(done)}</bdi></span><span>נשאר: <bdi dir="ltr">${money(all - done)}</bdi></span>` : '') + (missing ? `<span>${missing} פריטים בלי מחיר</span>` : '');
+    d.querySelector('b').textContent = money(all);
+    return d;
+  }
+  let priceItem = null;
+  function openPrice(t) {
+    priceItem = t;
+    $('priceTitle').textContent = '💰 ' + t.title;
+    $('pPrice').value = t.price > 0 ? t.price : '';
+    $('pQty').value = qtyOf(t);
+    priceSum();
+    $('priceDlg').showModal();
+    $('pPrice').focus();
+  }
+  function priceSum() {
+    const p = +$('pPrice').value, q = +$('pQty').value || 1;
+    $('pSum').textContent = p > 0 ? `${money(p)} × ${q} = ${money(p * q)}` : '';
+  }
+  $('pPrice').oninput = $('pQty').oninput = priceSum;
+  $('priceForm').onsubmit = e => {
+    e.preventDefault();
+    const p = +$('pPrice').value, q = Math.max(1, Math.round(+$('pQty').value || 1));
+    if (p > 0) priceItem.price = Math.round(p * 100) / 100; else delete priceItem.price;
+    // כמות שונה ממה שכתוב בשם נשמרת כשדה
+    if (q !== qtyOf(priceItem) || priceItem.qty) priceItem.qty = q;
+    save(); render(); $('priceDlg').close();
+  };
+  $('pClear').onclick = () => { delete priceItem.price; save(); render(); $('priceDlg').close(); };
+  $('pCancel').onclick = () => $('priceDlg').close();
 
   // נושא קניות: התקדמות, ואז קבוצה לכל מחלקה לפי סדר המעברים בסופר. מה שנקנה יורד לסוף הקבוצה
   let shopDept = '';   // „קניות אחרות”: מחלקה שנבחרה בשורת המחלקות (ריק = הכול)
@@ -1626,6 +1703,7 @@
       if (g.length) main.append(section('aisle', `${icon} ${label}`, g, false));
     }
     if (!list.some(t => !t.done)) main.insertAdjacentHTML('beforeend', '<div class="empty"><b>🎉</b>הכול נקנה!</div>');
+    if (pricesOn(catOf(state.view))) main.append(totalsBar(list));
     fillAutoPhotos();
   }
 
@@ -1646,6 +1724,12 @@
       if (c.email) mk('mailto:' + c.email, '✉️', 'מייל');
       bar.append(ct);
     }
+    // הדלקה וכיבוי של מחירים בנושא
+    const mb = document.createElement('button');
+    mb.className = 'money'; mb.dataset.act = 'prices';
+    mb.textContent = pricesOn(cat) ? '💰 מחירים ✓' : '💰 מחירים';
+    mb.ariaLabel = pricesOn(cat) ? 'הסתרת המחירים' : 'הצגת מחירים וסיכום';
+    bar.append(mb);
     const b = document.createElement('button');
     b.dataset.act = 'pins';
     const any = links.length || files.length || cat.note || contactsOf(cat).length;
@@ -1702,6 +1786,7 @@
       + (!all && isShop(t.cat) ? `<button class="thumb" data-act="photo" aria-label="תמונה"></button>` : '')
       + `<button class="open" data-act="edit"><span class="title"></span><span class="meta"></span></button>`
       + (!all && isGrocery(t.cat) && store() ? `<button class="store" data-act="store" aria-label="חיפוש ב${store().name}" title="חיפוש ב${store().name}"><b>${store().short}</b></button>` : '')
+      + (!all && pricesOn(catOf(t.cat)) ? `<button class="price${t.price > 0 ? '' : ' none'}" data-act="price" aria-label="מחיר"></button>` : '')
       + (!all && isShop(t.cat) ? ((t.qty || 1) > 1 ? `<button class="qty" data-act="qty" aria-label="כמות">×${t.qty}</button>` : t.done ? '' : `<button class="qty one" data-act="qty" aria-label="להוסיף כמות">+</button>`) : '');
     // סמל לפי שם הפריט, ואם אין – הסמל של הנושא
     const ic = el.querySelector('.itic');
@@ -1724,10 +1809,16 @@
       if (ph) { const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.src = ph.src; img.onerror = () => img.remove(); th.append(img); }
     }
     el.querySelector('.title').textContent = t.title;
+    const pb = el.querySelector('.price');
+    if (pb) {
+      if (t.price > 0) { pb.textContent = money(lineCost(t)); if (qtyOf(t) > 1) pb.insertAdjacentHTML('beforeend', `<br><small>${qtyOf(t)} × ${money(t.price)}</small>`); }
+      else pb.textContent = '₪ +';
+    }
     const meta = el.querySelector('.meta'), tag = (text, cls) => { const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; meta.append(s); };
     if (t.due) tag((t.remind >= 0 ? '🔔 ' : '') + dueText(t), 'due' + (isLate(t) ? ' late' : t.due === today() ? ' today' : ''));
     if (t.repeat) tag('🔁 ' + REPEAT[t.repeat]);
     if (all && (t.qty || 1) > 1) tag('×' + t.qty);
+    if (all && t.price > 0) tag(money(lineCost(t)));
     // במסך „הכול”: לאיזה נושא הפריט שייך
     if (all) { const c = catOf(t.cat); tag(c.name, 'topic'); meta.lastChild.style.setProperty('--h', hueOf(c.id)); meta.lastChild.prepend(iconEl(c), ' '); }
     if (t.who) tag('👤 ' + t.who);
@@ -1809,12 +1900,20 @@
     e.preventDefault();
     const v = $('text').value.trim();
     if (!v) return openEdit(null);
+    // „פיתות 45₪” → מחיר 45 (בנושא עם מחירים)
+    const pp = pricesOn(catOf(state.view)) && state.view !== 'all' ? parsePrice(v) : {text: v};
+    if (pp.price !== undefined && !isShop(state.view)) {
+      const {name, qty} = parseQty(pp.text);
+      state.tasks.push({id: uid(), title: qty > 1 ? `${qty} ${name}` : name, cat: state.view, price: pp.price, due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: false});
+      save(); render(); $('text').value = ''; quickHint(); $('text').focus();
+      return;
+    }
     // בנושא קניות: „2 חלב” → חלב, כמות 2. אותו מוצר שעוד לא נקנה → הכמות גדלה
     if (isShop(state.view)) {
-      const {name, qty} = parseQty(v), aisle = state.view === 'shops' && shopDept && !$('aisle').dataset.manual ? shopDept : $('aisle').value;
+      const {name, qty} = parseQty(pp.text), aisle = state.view === 'shops' && shopDept && !$('aisle').dataset.manual ? shopDept : $('aisle').value;
       const same = state.tasks.find(t => t.cat === state.view && t.title === name);
-      if (same) { same.qty = same.done ? qty : (same.qty || 1) + qty; same.done = false; same.aisle = aisle; }
-      else state.tasks.push({id: uid(), title: name, cat: state.view, qty, aisle, due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: false});
+      if (same) { same.qty = same.done ? qty : (same.qty || 1) + qty; same.done = false; same.aisle = aisle; if (pp.price !== undefined) same.price = pp.price; }
+      else state.tasks.push({id: uid(), title: name, cat: state.view, qty, aisle, ...(pp.price !== undefined ? {price: pp.price} : {}), due: '', time: '', remind: -1, repeat: '', who: '', links: [], notes: '', done: false});
       state.history[name] = aisle;
       save(); render();
       $('text').value = ''; delete $('aisle').dataset.manual; quickHint(); updateAislePick(); $('text').focus();
@@ -1838,7 +1937,8 @@
     $('fCat').innerHTML = state.cats.map(c => `<option value="${c.id}"></option>`).join('');
     [...$('fCat').options].forEach((o, i) => o.textContent = `${state.cats[i].icon} ${state.cats[i].name}`);
     $('fCat').value = t ? catOf(t.cat).id : guessCat(q.title || '');
-    $('fQty').value = t?.qty || 1;
+    $('fQty').value = t ? qtyOf(t) : 1;
+    $('fPrice').value = t?.price > 0 ? t.price : '';
     $('fAisle').innerHTML = deptOptions($('fCat').value); $('fAisle').dataset.cat = $('fCat').value;
     $('fAisle').value = t ? aisleOf(t) : guessAisle(q.title || '', $('fCat').value);
     $('fDate').value = q.due || ''; $('fTime').value = q.time || '';
@@ -1852,13 +1952,22 @@
     if (!t) $('fTitle').focus();
   }
   function formTask() {
-    const shop = isShop($('fCat').value);
-    return {qty: shop ? Math.min(99, Math.max(1, +$('fQty').value || 1)) : undefined, aisle: shop ? $('fAisle').value : undefined, title: $('fTitle').value.trim(), cat: $('fCat').value, due: $('fDate').value, time: $('fDate').value ? $('fTime').value : '',
+    const shop = isShop($('fCat').value), pm = pricesOn(catOf($('fCat').value));
+    const q = Math.min(999, Math.max(1, Math.round(+$('fQty').value || 1)));
+    // בנושא עם מחירים: כמות נשמרת רק אם היא שונה ממה שכתוב בשם
+    const titleQty = +(($('fTitle').value.trim().match(/^(\d{1,4})\s/) || [])[1]) || 1;
+    return {price: pm && +$('fPrice').value > 0 ? Math.round(+$('fPrice').value * 100) / 100 : (pm ? undefined : editing?.price),
+      qty: shop ? q : pm && q !== titleQty ? q : (pm ? undefined : editing?.qty), aisle: shop ? $('fAisle').value : undefined, title: $('fTitle').value.trim(), cat: $('fCat').value, due: $('fDate').value, time: $('fDate').value ? $('fTime').value : '',
       remind: +$('fRemind').value, repeat: $('fDate').value ? $('fRepeat').value : '', who: $('fWho').value.trim(), links: readLinks($('fLinks')), files: $('fFiles')._files, contacts: readContacts($('fContacts')), notes: $('fNotes').value.trim()};
   }
   function editChanged() {
     const f = formTask();
-    $('shopFields').hidden = !isShop(f.cat);
+    const pm = pricesOn(catOf(f.cat));
+    $('shopFields').hidden = !isShop(f.cat) && !pm;
+    $('aisleWrap').hidden = !isShop(f.cat);
+    $('priceWrap').hidden = !pm;
+    const pq = +$('fQty').value || 1, pp = +$('fPrice').value;
+    $('priceNote').textContent = pm && pp > 0 ? `💰 ${money(pp)} × ${pq} = ${money(pp * pq)}` : '';
     // מעבר בין „קניות בסופר” ל„קניות אחרות”: רשימת המחלקות מתחלפת
     if (isShop(f.cat) && (f.cat === 'shops') !== ($('fAisle').dataset.cat === 'shops')) {
       $('fAisle').innerHTML = deptOptions(f.cat); $('fAisle').value = guessAisle(f.title, f.cat);
@@ -1876,7 +1985,7 @@
     $('fCal').hidden = !f.due || !f.title;
     if (f.due && f.title) $('fCal').href = calLink(f);
   }
-  for (const id of ['fTitle', 'fDate', 'fTime', 'fRemind', 'fRepeat', 'fWho', 'fCat']) $(id).addEventListener('input', editChanged);
+  for (const id of ['fTitle', 'fDate', 'fTime', 'fRemind', 'fRepeat', 'fWho', 'fCat', 'fQty', 'fPrice']) $(id).addEventListener('input', editChanged);
   $('quickDates').onclick = e => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -1963,6 +2072,7 @@
     if (btn.dataset.act === 'showdone') { showDone = !showDone; return render(); }
     if (btn.dataset.act === 'pins') return openPins(catOf(state.view));
     if (btn.dataset.act === 'order') return startOrder();
+    if (btn.dataset.act === 'prices') { const c = catOf(state.view); c.prices = !pricesOn(c); save(); return render(); }
     if (btn.dataset.act === 'dept') { shopDept = btn.dataset.dept; delete $('aisle').dataset.manual; render(); return; }
     if (btn.dataset.act === 'depts') return openDepts();
     if (btn.dataset.act === 'rcam') return $('rcptCam').click();
@@ -1979,6 +2089,7 @@
       // כשחוזרים מאתר הרשת: הצעה לסמן שהמוצר בסל
       return toastAction(`הוספת את „${t.title}” לסל?`, '✓ כן, לסמן', () => { t.done = true; t.doneBy = me; save(); render(); });
     }
+    if (btn.dataset.act === 'price') return openPrice(t);
     if (btn.dataset.act === 'qty') { t.qty = (t.qty || 1) >= 20 ? 1 : (t.qty || 1) + 1; save(); return render(); }
     if (btn.dataset.act === 'toggle') {
       const u = snapshot();
@@ -2029,8 +2140,9 @@
       let text = (state.view === 'shabbat' ? '🕯️ קניות לשבת' : state.view === 'shops' ? '🛍️ קניות' : '🛒 רשימת קניות') + '\n';
       for (const [id, icon, label] of deptsFor(state.view)) {
         const g = list.filter(t => aisleOf(t) === id);
-        if (g.length) text += `\n${icon} ${label}\n` + g.map(t => `• ${t.title}${(t.qty || 1) > 1 ? ' ×' + t.qty : ''}`).join('\n') + '\n';
+        if (g.length) text += `\n${icon} ${label}\n` + g.map(t => `• ${t.title}${(t.qty || 1) > 1 ? ' ×' + t.qty : ''}${pricesOn(catOf(t.cat)) && t.price > 0 ? ' – ' + money(lineCost(t)) : ''}`).join('\n') + '\n';
       }
+      if (pricesOn(catOf(state.view))) text += `\n💰 סה״כ: ${money(list.reduce((s, t) => s + lineCost(t), 0))}`;
       if (navigator.share) { try { await navigator.share({text: text.trim()}); } catch {} }
       else location.href = 'https://wa.me/?text=' + encodeURIComponent(text.trim());
       return;
@@ -2039,7 +2151,8 @@
     let text = state.view === 'all' ? '🔔 לא לשכוח\n' : '';
     for (const c of cats) {
       const g = list.filter(t => catOf(t.cat).id === c.id).sort((a, b) => (a.due || '~').localeCompare(b.due || '~'));
-      if (g.length) text += `\n${c.icon} ${c.name}\n` + g.map(t => `• ${t.title}${t.due ? ' – ' + dueText(t) : ''}${t.who ? ' (' + t.who + ')' : ''}`).join('\n') + '\n';
+      if (g.length) text += `\n${c.icon} ${c.name}\n` + g.map(t => `• ${t.title}${pricesOn(c) && t.price > 0 ? ' – ' + money(lineCost(t)) : ''}${t.due ? ' – ' + dueText(t) : ''}${t.who ? ' (' + t.who + ')' : ''}`).join('\n') + '\n';
+      if (g.length && pricesOn(c) && state.view !== 'all') text += `\n💰 סה״כ: ${money(g.reduce((s, t) => s + lineCost(t), 0))}\n`;
     }
     if (navigator.share) { try { await navigator.share({text: text.trim()}); } catch {} }
     else location.href = 'https://wa.me/?text=' + encodeURIComponent(text.trim());
