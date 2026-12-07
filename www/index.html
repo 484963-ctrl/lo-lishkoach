@@ -170,10 +170,18 @@
     .depts .ed{background:var(--accent-soft);color:var(--accent-ink);box-shadow:none}
     .depts .cimg{width:1.2em;height:1.2em}
     /* מחירים: מחיר בצד שמאל של כל פריט, וסיכום בסוף הרשימה */
-    .price{flex:none;border:0;border-radius:10px;padding:6px 10px;background:#e8f7ee;color:#1d8a4f;font-weight:700;font-size:.9em;white-space:nowrap;direction:ltr}
-    .price.none{background:none;color:var(--muted);font-weight:500;border:1.5px dashed var(--line)}
-    .price small{font-weight:500;opacity:.75;font-size:.8em}
-    .item.done .price{opacity:.55;text-decoration:line-through}
+    /* מחיר שמקלידים ישר בשורה */
+    .price{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;margin-left:2px}
+    .price label{display:flex;align-items:center;gap:2px;border:1.5px solid var(--line);border-radius:10px;padding:0 8px;background:var(--surface);direction:ltr;cursor:text}
+    .price label:focus-within{border-color:#2fb36b;box-shadow:0 0 0 3px #2fb36b22}
+    .price.has label{background:#e8f7ee;border-color:#bfe8cf}
+    .price span{color:var(--muted);font-weight:700;font-size:.9em}
+    .price.has span,.price.has input{color:#1d8a4f}
+    .price input{width:58px;border:0;background:none;padding:7px 0;font-weight:700;font-size:.95em;outline:none;text-align:left;-moz-appearance:textfield}
+    .price input::-webkit-outer-spin-button,.price input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+    .price input::placeholder{font-weight:400;color:var(--muted)}
+    .price small{font-size:.72em;color:var(--muted);direction:ltr;white-space:nowrap}
+    .item.done .price{opacity:.55}
     .totals{margin-top:14px;background:var(--surface);box-shadow:var(--shadow);border-radius:16px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
     .totals b{font-size:1.35em;color:#1d8a4f;direction:ltr}
     .totals span{color:var(--muted);font-size:.88em}
@@ -586,7 +594,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.8';
+  const APP_VERSION = '2.9';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -1620,7 +1628,7 @@
   const pricesOn = c => c && (c.prices === true || (c.prices !== false && (MONEY_WORDS.test(c.name) || state.tasks.some(t => t.cat === c.id && t.price > 0))));
   // כמות: מה שנקבע, ואם לא – מספר בתחילת השם („17 מגשי פיצה” = 17)
   const qtyOf = t => t.qty || +((t.title.match(/^(\d{1,4})\s/) || [])[1]) || 1;
-  const lineCost = t => (t.price > 0 ? t.price * qtyOf(t) : 0);
+  const lineCost = t => (t.price > 0 ? Math.round(t.price * qtyOf(t) * 100) / 100 : 0);
   const money = n => '₪' + (Math.round(n * 100) / 100).toLocaleString('he-IL', {maximumFractionDigits: 2});
   // „פיתות 45₪”, „₪45”, „45 ש"ח” → מחיר
   function parsePrice(text) {
@@ -1639,6 +1647,33 @@
     d.querySelector('b').textContent = money(all);
     return d;
   }
+  // בזמן הקלדת מחיר לא בונים את המסך מחדש (סנכרון, רענון), כדי שהמקלדת לא תיסגר
+  const typingPrice = () => !!document.activeElement?.matches?.('[data-price]');
+  // מחיר בשורה: מתחת לתיבה – כמות × מחיר = סה״כ לפריט
+  function priceLine(pb, t) {
+    pb.classList.toggle('has', t.price > 0);
+    pb.querySelector('small').textContent = t.price > 0 && qtyOf(t) > 1 ? `${qtyOf(t)} יח׳ = ${money(lineCost(t))}` : '';
+  }
+  // שומרים בלי לבנות את המסך מחדש, כדי שהמקלדת תישאר פתוחה; רק הסיכום מתעדכן
+  function savePriceInput(inp) {
+    const t = state.tasks.find(x => x.id === inp.closest('.item')?.dataset.id);
+    if (!t) return;
+    const v = Math.round(parseFloat(String(inp.value).replace(',', '.')) * 100) / 100;
+    if (v > 0) { if (t.price === v) return; t.price = v; } else { if (!t.price) return; delete t.price; inp.value = ''; }
+    save();
+    priceLine(inp.closest('.price'), t);
+    const old = $('list').querySelector('.totals');
+    if (old) old.replaceWith(totalsBar(viewTasks()));
+  }
+  $('list').addEventListener('change', e => { if (e.target.matches('[data-price]')) savePriceInput(e.target); });
+  $('list').addEventListener('keydown', e => {
+    if (!e.target.matches('[data-price]') || e.key !== 'Enter') return;
+    e.preventDefault();
+    savePriceInput(e.target);
+    // Enter: עוברים לתיבת המחיר של הפריט הבא
+    const all = [...$('list').querySelectorAll('[data-price]')], next = all[all.indexOf(e.target) + 1];
+    if (next) next.focus(); else e.target.blur();
+  });
   let priceItem = null;
   function openPrice(t) {
     priceItem = t;
@@ -1786,7 +1821,7 @@
       + (!all && isShop(t.cat) ? `<button class="thumb" data-act="photo" aria-label="תמונה"></button>` : '')
       + `<button class="open" data-act="edit"><span class="title"></span><span class="meta"></span></button>`
       + (!all && isGrocery(t.cat) && store() ? `<button class="store" data-act="store" aria-label="חיפוש ב${store().name}" title="חיפוש ב${store().name}"><b>${store().short}</b></button>` : '')
-      + (!all && pricesOn(catOf(t.cat)) ? `<button class="price${t.price > 0 ? '' : ' none'}" data-act="price" aria-label="מחיר"></button>` : '')
+      + (!all && pricesOn(catOf(t.cat)) ? `<div class="price${t.price > 0 ? ' has' : ''}"><label><span>₪</span><input type="number" inputmode="decimal" step="0.01" min="0" placeholder="מחיר" enterkeyhint="next" aria-label="מחיר ליחידה" data-price></label><small></small></div>` : '')
       + (!all && isShop(t.cat) ? ((t.qty || 1) > 1 ? `<button class="qty" data-act="qty" aria-label="כמות">×${t.qty}</button>` : t.done ? '' : `<button class="qty one" data-act="qty" aria-label="להוסיף כמות">+</button>`) : '');
     // סמל לפי שם הפריט, ואם אין – הסמל של הנושא
     const ic = el.querySelector('.itic');
@@ -1811,8 +1846,8 @@
     el.querySelector('.title').textContent = t.title;
     const pb = el.querySelector('.price');
     if (pb) {
-      if (t.price > 0) { pb.textContent = money(lineCost(t)); if (qtyOf(t) > 1) pb.insertAdjacentHTML('beforeend', `<br><small>${qtyOf(t)} × ${money(t.price)}</small>`); }
-      else pb.textContent = '₪ +';
+      if (t.price > 0) pb.querySelector('input').value = t.price;
+      priceLine(pb, t);
     }
     const meta = el.querySelector('.meta'), tag = (text, cls) => { const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; meta.append(s); };
     if (t.due) tag((t.remind >= 0 ? '🔔 ' : '') + dueText(t), 'due' + (isLate(t) ? ' late' : t.due === today() ? ' today' : ''));
@@ -2090,6 +2125,7 @@
       return toastAction(`הוספת את „${t.title}” לסל?`, '✓ כן, לסמן', () => { t.done = true; t.doneBy = me; save(); render(); });
     }
     if (btn.dataset.act === 'price') return openPrice(t);
+    if (e.target.closest('.price')) return;
     if (btn.dataset.act === 'qty') { t.qty = (t.qty || 1) >= 20 ? 1 : (t.qty || 1) + 1; save(); return render(); }
     if (btn.dataset.act === 'toggle') {
       const u = snapshot();
@@ -2558,7 +2594,7 @@
       const before = stable(localDoc());
       const merged = mergeDocs(localDoc(), remote);
       const after = stable(merged);
-      if (after !== before) { applyDoc(merged); if (!$('edit').open) render(); }
+      if (after !== before) { applyDoc(merged); if (!$('edit').open && !typingPrice()) render(); }
       if (after !== stable(remote)) await putRemote(syncCode, merged);
       lastSync = Date.now();
       syncState('on', 'סונכרן ב־' + new Date().toLocaleTimeString('he-IL', {hour: '2-digit', minute: '2-digit'}));
@@ -2616,7 +2652,7 @@
   window.addEventListener('online', sync);
   setInterval(() => { if (!document.hidden) sync(); }, 20000);
   // חצות: „מחר” הופך ל„היום”
-  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) render(); }, 60000);
+  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]') && !typingPrice()) render(); }, 60000);
 
   load(); render(); quickHint();
   const urlCode = cleanCode(new URLSearchParams(location.search).get('sync') || '');
