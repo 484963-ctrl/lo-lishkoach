@@ -187,6 +187,31 @@
     .totals span{color:var(--muted);font-size:.88em}
     .pins .money{background:#e8f7ee;color:#1d8a4f}
     @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .price,:root:not([data-theme="light"]) .pins .money{background:#1d3327;color:#5ad593}:root:not([data-theme="light"]) .totals b{color:#5ad593}}
+    /* יומן: שורת ימים, וציר שעות ליום שנבחר */
+    .cal{margin-top:12px}
+    .calnav{display:flex;align-items:center;gap:6px}
+    .calnav b{flex:1;text-align:center;font-size:1.05em}
+    .calnav button{border:0;border-radius:10px;padding:8px 12px;background:var(--surface);box-shadow:var(--shadow);font-weight:700}
+    .calnav .today{background:var(--accent-soft);color:var(--accent-ink);box-shadow:none}
+    .week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px}
+    .week button{border:0;border-radius:12px;padding:6px 0;background:var(--surface);box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:1px;font-size:.78em;color:var(--muted)}
+    .week button b{font-size:1.25em;color:var(--ink)}
+    .week button i{font-style:normal;min-height:1.1em;font-weight:700;color:var(--accent-ink)}
+    .week button.now b{color:var(--accent-ink)}
+    .week button[aria-selected="true"]{background:var(--accent);color:#fff}
+    .week button[aria-selected="true"] b,.week button[aria-selected="true"] i{color:#fff}
+    .hours{margin-top:12px;background:var(--surface);box-shadow:var(--shadow);border-radius:14px;overflow:hidden}
+    .hour{display:flex;border-top:1px solid var(--line);min-height:44px}
+    .hour:first-child{border-top:0}
+    .hour > span{flex:none;width:52px;padding:10px 8px 0;font-size:.8em;color:var(--muted);direction:ltr;text-align:center;border-left:1px solid var(--line)}
+    .hour.nowh > span{color:var(--late);font-weight:700}
+    .hour > div{flex:1;min-width:0}
+    .hour .item{border-top:1px solid var(--line)}
+    .hour .item:first-child{border-top:0}
+    .hour .slot{width:100%;height:100%;min-height:44px;border:0;background:none;text-align:right;padding:0 12px;color:transparent;font-size:.85em}
+    .hour .slot:hover,.hour .slot:focus{color:var(--muted);background:var(--bg)}
+    @media (hover:none){.hour .slot{color:var(--line)}}
+    .calopts{display:flex;flex-wrap:wrap;gap:6px}
     /* הזמנה אונליין (רמי לוי) */
     .store{flex:none;width:40px;height:40px;border:0;border-radius:10px;background:none;display:grid;place-items:center;padding:0}
     .store b{width:28px;height:28px;border-radius:8px;background:#e30613;color:#fff;font-size:.62em;display:grid;place-items:center;letter-spacing:-.02em}
@@ -594,7 +619,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '2.9';
+  const APP_VERSION = '3.0';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -1575,6 +1600,7 @@
   ];
 
   function render() {
+    carryOver();
     renderChips();
     const all = state.view === 'all', list = viewTasks();
     const cat = all ? null : catOf(state.view);
@@ -1594,6 +1620,7 @@
     if (!all) main.append(pinsBar(cat));
     const open = list.filter(t => !t.done), done = list.filter(t => t.done);
     if (isShop(cat?.id)) return renderShop(main, list);
+    if (calOn(cat)) return renderCal(main, list, cat);
     if (!list.length) {
       main.insertAdjacentHTML('beforeend', all
         ? '<div class="empty"><b>🔔</b>אין כרגע מה לזכור.<br>כותבים למעלה ולוחצים +<br>ב־📅 מוסיפים תאריך, תזכורת ומי אחראי.</div>'
@@ -1700,6 +1727,76 @@
   $('pClear').onclick = () => { delete priceItem.price; save(); render(); $('priceDlg').close(); };
   $('pCancel').onclick = () => $('priceDlg').close();
 
+  // ----- יומן ומעבר ליום הבא -----
+  // תצוגת יומן: לכל נושא בנפרד, רק במכשיר הזה. ב„משימות” – מההתחלה
+  const CAL_KEY = 'lo-lishkoach-cal';
+  let calTopics = null;
+  try { calTopics = JSON.parse(localStorage.getItem(CAL_KEY)); } catch {}
+  calTopics ||= {todo: true};
+  const calOn = c => !!c && !isShop(c.id) && c.id !== 'receipts' && !!calTopics[c.id];
+  let calDay = '';   // היום שנבחר ביומן (ריק = היום)
+  // משימה שלא בוצעה עוברת ליום הבא: ב„משימות” מההתחלה, ובנושא אחר אחרי שמדליקים
+  const carryOn = c => !!c && !isShop(c.id) && (c.carry === true || (c.carry !== false && c.id === 'todo'));
+  // רץ בכל פתיחה ובכל רענון: משימה מיום שעבר, שלא בוצעה, עוברת להיום (עם אותה שעה)
+  function carryOver() {
+    const d = today();
+    let n = 0;
+    for (const t of state.tasks) {
+      if (t.done || !t.due || t.due >= d || t.repeat || !carryOn(catOf(t.cat))) continue;
+      t.from ||= t.due;
+      t.due = d;
+      n++;
+    }
+    if (n) save();
+    return n;
+  }
+  const shortDate = s => { const d = parseDate(s); return `${d.getDate()}.${d.getMonth() + 1}`; };
+  function renderCal(main, list, cat) {
+    const day = calDay || today(), d0 = parseDate(day);
+    const wrap = document.createElement('div');
+    wrap.className = 'cal';
+    const label = day === today() ? 'היום' : day === addDays(today(), 1) ? 'מחר' : day === addDays(today(), -1) ? 'אתמול' : `יום ${DAYS[d0.getDay()]}`;
+    wrap.innerHTML = `<div class="calnav"><button data-act="calprev" aria-label="יום קודם">›</button><b>${label} · ${shortDate(day)}</b><button data-act="calnext" aria-label="יום הבא">‹</button>${day !== today() ? '<button class="today" data-act="caltoday">היום</button>' : ''}</div><div class="week"></div>`;
+    // שבוע מיום ראשון
+    const sun = addDays(day, -d0.getDay()), week = wrap.querySelector('.week');
+    for (let i = 0; i < 7; i++) {
+      const dd = addDays(sun, i), n = list.filter(t => !t.done && t.due === dd).length;
+      const b = document.createElement('button');
+      b.dataset.act = 'calday'; b.dataset.day = dd; b.setAttribute('aria-selected', dd === day);
+      if (dd === today()) b.className = 'now';
+      b.innerHTML = `<span>${DAYS[i]}</span><b>${parseDate(dd).getDate()}</b><i>${n || ''}</i>`;
+      week.append(b);
+    }
+    main.append(wrap);
+    const mine = list.filter(t => t.due === day);
+    // כל היום: בלי שעה
+    const allDay = mine.filter(t => !t.time).sort((a, b) => a.done - b.done || (a.id < b.id ? -1 : 1));
+    if (allDay.length) main.append(section('allday', '🗓️ כל היום', allDay, false));
+    // ציר שעות: 06–23, ומורחב אם יש משימה מוקדמת או מאוחרת יותר
+    const timed = mine.filter(t => t.time), hs = timed.map(t => +t.time.slice(0, 2));
+    const from = Math.min(6, ...hs), to = Math.max(23, ...hs), nowH = day === today() ? new Date().getHours() : -1;
+    const hours = document.createElement('div');
+    hours.className = 'hours';
+    for (let h = from; h <= to; h++) {
+      const r = document.createElement('div');
+      r.className = 'hour' + (h === nowH ? ' nowh' : '');
+      r.innerHTML = `<span>${pad(h)}:00</span><div></div>`;
+      const cell = r.lastChild, at = timed.filter(t => +t.time.slice(0, 2) === h).sort((a, b) => a.time.localeCompare(b.time));
+      if (at.length) for (const t of at) cell.append(row(t, false));
+      else cell.innerHTML = `<button class="slot" data-act="calslot" data-hour="${h}">＋ להוסיף ב־${pad(h)}:00</button>`;
+      hours.append(r);
+    }
+    main.append(hours);
+    // משימות בלי תאריך: אפשר לשבץ אותן ליום הזה
+    const none = list.filter(t => !t.done && !t.due);
+    if (none.length) {
+      const sec = section('none', `📌 בלי תאריך (${none.length}) – לחיצה על 📅 משבצת ל${label === 'היום' ? 'היום' : 'יום הזה'}`, none, false);
+      sec.querySelectorAll('.item').forEach(el => el.insertAdjacentHTML('beforeend', '<button class="link" data-act="calput" aria-label="לשבץ ביום הזה" style="border:0;background:none">📅</button>'));
+      main.append(sec);
+    }
+    if (pricesOn(cat)) main.append(totalsBar(list));
+  }
+
   // נושא קניות: התקדמות, ואז קבוצה לכל מחלקה לפי סדר המעברים בסופר. מה שנקנה יורד לסוף הקבוצה
   let shopDept = '';   // „קניות אחרות”: מחלקה שנבחרה בשורת המחלקות (ריק = הכול)
   function renderShop(main, list) {
@@ -1765,6 +1862,19 @@
     mb.textContent = pricesOn(cat) ? '💰 מחירים ✓' : '💰 מחירים';
     mb.ariaLabel = pricesOn(cat) ? 'הסתרת המחירים' : 'הצגת מחירים וסיכום';
     bar.append(mb);
+    // יומן ומעבר ליום הבא (לא בקניות ובקבלות)
+    if (!isShop(cat.id) && cat.id !== 'receipts') {
+      const cb = document.createElement('button');
+      cb.className = 'money'; cb.dataset.act = 'calview';
+      cb.textContent = calOn(cat) ? '📋 רשימה' : '📅 יומן';
+      cb.ariaLabel = calOn(cat) ? 'תצוגת רשימה' : 'תצוגת יומן לפי ימים ושעות';
+      bar.append(cb);
+      const kb = document.createElement('button');
+      kb.className = 'money'; kb.dataset.act = 'carry';
+      kb.textContent = carryOn(cat) ? '↪ לא בוצע → מחר ✓' : '↪ לא בוצע → מחר';
+      kb.title = 'משימה שלא בוצעה עוברת לבד ליום הבא';
+      bar.append(kb);
+    }
     const b = document.createElement('button');
     b.dataset.act = 'pins';
     const any = links.length || files.length || cat.note || contactsOf(cat).length;
@@ -1851,6 +1961,7 @@
     }
     const meta = el.querySelector('.meta'), tag = (text, cls) => { const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; meta.append(s); };
     if (t.due) tag((t.remind >= 0 ? '🔔 ' : '') + dueText(t), 'due' + (isLate(t) ? ' late' : t.due === today() ? ' today' : ''));
+    if (t.from && t.from !== t.due && !t.done) tag('↪ נדחה מ־' + shortDate(t.from));
     if (t.repeat) tag('🔁 ' + REPEAT[t.repeat]);
     if (all && (t.qty || 1) > 1) tag('×' + t.qty);
     if (all && t.price > 0) tag(money(lineCost(t)));
@@ -1955,6 +2066,8 @@
       return;
     }
     const q = parseQuick(v);
+    // ביומן: בלי תאריך בטקסט – ליום שנבחר
+    if (!q.due && state.view !== 'all' && calOn(catOf(state.view))) q.due = calDay || today();
     state.tasks.push({id: uid(), title: q.title, cat: guessCat(q.title), due: q.due, time: q.time, remind: 0, repeat: '', who: '', links: [], notes: '', done: false});
     save(); render();
     $('text').value = ''; quickHint(); $('text').focus();
@@ -2033,7 +2146,7 @@
     if (!f.title) return $('fTitle').focus();
     if (f.who) state.people[f.who] = 1;
     if (f.aisle) state.history[f.title] = f.aisle;
-    if (editing) { Object.assign(editing, f); delete editing.link; }
+    if (editing) { if (editing.due !== f.due) delete editing.from; Object.assign(editing, f); delete editing.link; }
     else state.tasks.push({id: uid(), ...f, done: false});
     save(); render(); $('edit').close();
     $('text').value = ''; quickHint();
@@ -2107,6 +2220,28 @@
     if (btn.dataset.act === 'showdone') { showDone = !showDone; return render(); }
     if (btn.dataset.act === 'pins') return openPins(catOf(state.view));
     if (btn.dataset.act === 'order') return startOrder();
+    if (btn.dataset.act === 'calview') {
+      const c = catOf(state.view);
+      calTopics[c.id] = !calOn(c); calDay = '';
+      try { localStorage.setItem(CAL_KEY, JSON.stringify(calTopics)); } catch {}
+      return render();
+    }
+    if (btn.dataset.act === 'carry') {
+      const c = catOf(state.view), on = !carryOn(c);
+      c.carry = on; save();
+      const n = on ? carryOver() : 0;
+      render();
+      return toast(on ? `משימות שלא בוצעו יעברו לבד ליום הבא${n ? ` (${n} עברו להיום)` : ''}` : 'משימות שלא בוצעו יישארו בתאריך שלהן');
+    }
+    if (btn.dataset.act === 'calprev' || btn.dataset.act === 'calnext') { calDay = addDays(calDay || today(), btn.dataset.act === 'calnext' ? 1 : -1); return render(); }
+    if (btn.dataset.act === 'caltoday') { calDay = ''; return render(); }
+    if (btn.dataset.act === 'calday') { calDay = btn.dataset.day === today() ? '' : btn.dataset.day; return render(); }
+    if (btn.dataset.act === 'calslot') {
+      // משימה חדשה ביום ובשעה שנבחרו
+      openEdit(null);
+      $('fCat').value = state.view; $('fDate').value = calDay || today(); $('fTime').value = pad(+btn.dataset.hour) + ':00';
+      return editChanged();
+    }
     if (btn.dataset.act === 'prices') { const c = catOf(state.view); c.prices = !pricesOn(c); save(); return render(); }
     if (btn.dataset.act === 'dept') { shopDept = btn.dataset.dept; delete $('aisle').dataset.manual; render(); return; }
     if (btn.dataset.act === 'depts') return openDepts();
@@ -2125,6 +2260,7 @@
       return toastAction(`הוספת את „${t.title}” לסל?`, '✓ כן, לסמן', () => { t.done = true; t.doneBy = me; save(); render(); });
     }
     if (btn.dataset.act === 'price') return openPrice(t);
+    if (btn.dataset.act === 'calput') { t.due = calDay || today(); save(); render(); return toast(`„${t.title}” שובץ ל${t.due === today() ? 'היום' : shortDate(t.due)}`); }
     if (e.target.closest('.price')) return;
     if (btn.dataset.act === 'qty') { t.qty = (t.qty || 1) >= 20 ? 1 : (t.qty || 1) + 1; save(); return render(); }
     if (btn.dataset.act === 'toggle') {
