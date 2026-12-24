@@ -44,6 +44,8 @@
     .iconbtn{flex:none;width:46px;height:46px;border:0;border-radius:14px;background:var(--surface);box-shadow:var(--shadow);font-size:1.2em;position:relative}
     .iconbtn i{position:absolute;top:7px;left:7px;width:9px;height:9px;border-radius:50%;background:var(--line)}
     .iconbtn.on i{background:#2fb36b}
+    #undoBtn{font-size:1.5em;font-weight:700;color:var(--accent-ink)}
+    #undoBtn:disabled{opacity:.3}
     .iconbtn.err i{background:var(--late)}
 
     .chips{display:flex;gap:6px;overflow-x:auto;margin:10px -16px 0;padding:2px 16px 4px;scrollbar-width:none}
@@ -313,6 +315,7 @@
   <header>
     <div class="top">
       <h1>🔔 לא לשכוח <small id="hello"></small></h1>
+      <button class="iconbtn" id="undoBtn" aria-label="ביטול הפעולה האחרונה" title="ביטול הפעולה האחרונה" disabled>↶</button>
       <button class="iconbtn" id="setBtn" aria-label="הגדרות">⚙️</button>
       <button class="iconbtn" id="syncBtn" aria-label="שיתוף עם המשפחה">👨‍👩‍👧<i></i></button>
     </div>
@@ -619,7 +622,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '3.2';
+  const APP_VERSION = '3.3';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -712,7 +715,16 @@
   const itemKey = o => { const {u, ...rest} = o; return JSON.stringify(rest); };
   const everything = () => [...state.tasks, ...state.cats, ...(state.depts || [])];
   function rememberSaved() { saved = new Map(everything().map(o => [o.id, itemKey(o)])); }
-  function save() {
+  // ----- ביטול פעולה אחרונה: לפני כל שינוי נשמר מצב קודם (עד 30 צעדים) -----
+  const UNDO_FIELDS = ['tasks', 'cats', 'depts', 'history', 'photos', 'photoTimes', 'people'];
+  const snapAll = () => JSON.stringify(Object.fromEntries(UNDO_FIELDS.map(k => [k, state[k]])));
+  let undoStack = [], lastSnap = '';
+  const undoReady = () => { $('undoBtn').disabled = !undoStack.length; };
+  function save(opts = {}) {
+    const snap = snapAll();
+    if (!opts.noUndo && lastSnap && snap !== lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 30) undoStack.shift(); }
+    lastSnap = snap;
+    undoReady();
     const now = Date.now(), present = new Set();
     for (const o of everything()) {
       present.add(o.id);
@@ -721,6 +733,7 @@
     }
     for (const id of saved.keys()) if (!present.has(id)) state.gone[id] = now;
     rememberSaved();
+    lastSnap = snapAll();
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
     scheduleSync(); planReminders();
   }
@@ -1754,9 +1767,14 @@
       t.due = d;
       n++;
     }
-    if (n) save();
+    // משימות שבוצעו נמחקות לגמרי בנושאים רגילים (לא בקניות, ולא בנושא עם מחירים)
+    const before = state.tasks.length;
+    state.tasks = state.tasks.filter(t => !(t.done && autoDelete(t)));
+    if (n || state.tasks.length !== before) save({noUndo: true});
     return n;
   }
+  // משימה שבוצעה נמחקת: לא בקניות (נקנה נשאר עד „ניקוי”) ולא בנושא עם מחירים (נכנס לסיכום)
+  const autoDelete = t => !isShop(t.cat) && t.cat !== 'receipts' && !pricesOn(catOf(t.cat));
   const shortDate = s => { const d = parseDate(s); return `${d.getDate()}.${d.getMonth() + 1}`; };
   function renderCal(main, list, cat) {
     const day = calDay || today(), d0 = parseDate(day);
@@ -2222,6 +2240,13 @@
     const copy = JSON.stringify(state.tasks);
     return () => { state.tasks = JSON.parse(copy); save(); render(); };
   }
+  $('undoBtn').onclick = () => {
+    const prev = undoStack.pop();
+    if (!prev) return;
+    Object.assign(state, JSON.parse(prev));
+    save({noUndo: true}); render();
+    toast(undoStack.length ? `בוטל. אפשר לבטל עוד ${undoStack.length}` : 'בוטל');
+  };
   $('undo').onclick = () => { if (lastUndo) lastUndo(); lastUndo = null; $('toast').classList.remove('show'); };
 
   $('list').addEventListener('click', e => {
@@ -2284,6 +2309,11 @@
         t.due = next;
         save(); render();
         return toast(`✓ בוצע. הפעם הבאה: ${dueText(t)}`, u);
+      }
+      if (!t.done && autoDelete(t)) {
+        state.tasks = state.tasks.filter(x => x !== t);
+        save(); render();
+        return toast(`✓ „${t.title}” בוצע ונמחק`, u);
       }
       t.done = !t.done;
       t.doneBy = t.done ? me : '';
@@ -2714,6 +2744,7 @@
     state.history = d.history || {}; state.photos = d.photos || {}; state.photoTimes = d.photoTimes || {};
     if (d.depts?.length) state.depts = d.depts;
     rememberSaved();
+    lastSnap = snapAll(); undoStack = []; undoReady();
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
     planReminders();
   }
@@ -2801,7 +2832,7 @@
   // חצות: „מחר” הופך ל„היום”
   setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]') && !typingPrice()) render(); }, 60000);
 
-  load(); render(); quickHint();
+  load(); lastSnap = snapAll(); render(); quickHint();
   const urlCode = cleanCode(new URLSearchParams(location.search).get('sync') || '');
   if (urlCode.length === 12 && urlCode !== syncCode) {
     syncCode = urlCode;
