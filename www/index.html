@@ -619,7 +619,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '3.0';
+  const APP_VERSION = '3.1';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -1744,6 +1744,8 @@
     for (const t of state.tasks) {
       if (t.done || !t.due || t.due >= d || t.repeat || !carryOn(catOf(t.cat))) continue;
       t.from ||= t.due;
+      // עוברת ל„כל היום” של היום; השעה המקורית נשמרת לתווית „נדחה מ־”
+      if (t.time) { t.fromTime ||= t.time; t.time = ''; }
       t.due = d;
       n++;
     }
@@ -1770,8 +1772,11 @@
     main.append(wrap);
     const mine = list.filter(t => t.due === day);
     // כל היום: בלי שעה
-    const allDay = mine.filter(t => !t.time).sort((a, b) => a.done - b.done || (a.id < b.id ? -1 : 1));
-    if (allDay.length) main.append(section('allday', '🗓️ כל היום', allDay, false));
+    // כל היום: תמיד מעל השעות, עם כפתור הוספה. משימות שלא בוצעו ועברו מיום קודם מגיעות לכאן
+    const allDay = mine.filter(t => !t.time).sort((a, b) => a.done - b.done || (!!b.from - !!a.from) || (a.id < b.id ? -1 : 1));
+    const ad = section('allday', '🗓️ כל היום', allDay, false);
+    ad.querySelector('.card').insertAdjacentHTML('beforeend', `<div class="hour" style="border-top:${allDay.length ? '1px solid var(--line)' : '0'}"><div><button class="slot" data-act="calslot" data-hour="" style="color:var(--muted)">＋ להוסיף משימה לכל היום</button></div></div>`);
+    main.append(ad);
     // ציר שעות: 06–23, ומורחב אם יש משימה מוקדמת או מאוחרת יותר
     const timed = mine.filter(t => t.time), hs = timed.map(t => +t.time.slice(0, 2));
     const from = Math.min(6, ...hs), to = Math.max(23, ...hs), nowH = day === today() ? new Date().getHours() : -1;
@@ -1961,7 +1966,7 @@
     }
     const meta = el.querySelector('.meta'), tag = (text, cls) => { const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; meta.append(s); };
     if (t.due) tag((t.remind >= 0 ? '🔔 ' : '') + dueText(t), 'due' + (isLate(t) ? ' late' : t.due === today() ? ' today' : ''));
-    if (t.from && t.from !== t.due && !t.done) tag('↪ נדחה מ־' + shortDate(t.from));
+    if (t.from && t.from !== t.due && !t.done) tag('↪ נדחה מ־' + shortDate(t.from) + (t.fromTime ? ' ' + t.fromTime : ''));
     if (t.repeat) tag('🔁 ' + REPEAT[t.repeat]);
     if (all && (t.qty || 1) > 1) tag('×' + t.qty);
     if (all && t.price > 0) tag(money(lineCost(t)));
@@ -2146,7 +2151,7 @@
     if (!f.title) return $('fTitle').focus();
     if (f.who) state.people[f.who] = 1;
     if (f.aisle) state.history[f.title] = f.aisle;
-    if (editing) { if (editing.due !== f.due) delete editing.from; Object.assign(editing, f); delete editing.link; }
+    if (editing) { if (editing.due !== f.due || f.time) { delete editing.from; delete editing.fromTime; } Object.assign(editing, f); delete editing.link; }
     else state.tasks.push({id: uid(), ...f, done: false});
     save(); render(); $('edit').close();
     $('text').value = ''; quickHint();
@@ -2239,7 +2244,7 @@
     if (btn.dataset.act === 'calslot') {
       // משימה חדשה ביום ובשעה שנבחרו
       openEdit(null);
-      $('fCat').value = state.view; $('fDate').value = calDay || today(); $('fTime').value = pad(+btn.dataset.hour) + ':00';
+      $('fCat').value = state.view; $('fDate').value = calDay || today(); $('fTime').value = btn.dataset.hour === '' ? '' : pad(+btn.dataset.hour) + ':00';
       return editChanged();
     }
     if (btn.dataset.act === 'prices') { const c = catOf(state.view); c.prices = !pricesOn(c); save(); return render(); }
