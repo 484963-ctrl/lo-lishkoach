@@ -619,7 +619,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const SITE = 'https://484963-ctrl.github.io/lo-lishkoach/';
   // מספר הגרסה: מעלים אותו בכל עדכון. מופיע בהגדרות, בדף המידע ובשם הקובץ לטלפון
-  const APP_VERSION = '3.1';
+  const APP_VERSION = '3.2';
 
   // נושאים לדוגמה. מזהה קבוע, כדי שיהיו זהים בכל מכשיר חדש. אפשר לשנות, למחוק ולהוסיף בהגדרות
   const DEFAULT_CATS = [
@@ -1618,6 +1618,11 @@
       main.insertAdjacentHTML('beforeend', '<div class="receipt"><p>מצלמים קבלה, והיא נשמרת כאן עם התאריך. אחר כך אפשר לכתוב ממי ובכמה.</p><div class="twobtn"><button class="primary" data-act="rcam">📷 צילום קבלה</button><button data-act="rfile">🖼️ מהגלריה / קובץ</button></div></div>');
     }
     if (!all) main.append(pinsBar(cat));
+    // „הכול”: כפתור יומן / רשימה, ויומן של כל הנושאים (בלי הקניות)
+    if (all) {
+      main.insertAdjacentHTML('beforeend', `<div class="pins"><button class="money" data-act="calview">${calTopics.all ? '📋 רשימה' : '📅 יומן שבועי'}</button></div>`);
+      if (calTopics.all) return renderCal(main, list.filter(t => !isShop(t.cat) && t.cat !== 'receipts'), null);
+    }
     const open = list.filter(t => !t.done), done = list.filter(t => t.done);
     if (isShop(cat?.id)) return renderShop(main, list);
     if (calOn(cat)) return renderCal(main, list, cat);
@@ -1732,7 +1737,7 @@
   const CAL_KEY = 'lo-lishkoach-cal';
   let calTopics = null;
   try { calTopics = JSON.parse(localStorage.getItem(CAL_KEY)); } catch {}
-  calTopics ||= {todo: true};
+  calTopics ||= {todo: true, all: true};
   const calOn = c => !!c && !isShop(c.id) && c.id !== 'receipts' && !!calTopics[c.id];
   let calDay = '';   // היום שנבחר ביומן (ריק = היום)
   // משימה שלא בוצעה עוברת ליום הבא: ב„משימות” מההתחלה, ובנושא אחר אחרי שמדליקים
@@ -1774,7 +1779,7 @@
     // כל היום: בלי שעה
     // כל היום: תמיד מעל השעות, עם כפתור הוספה. משימות שלא בוצעו ועברו מיום קודם מגיעות לכאן
     const allDay = mine.filter(t => !t.time).sort((a, b) => a.done - b.done || (!!b.from - !!a.from) || (a.id < b.id ? -1 : 1));
-    const ad = section('allday', '🗓️ כל היום', allDay, false);
+    const ad = section('allday', '🗓️ כל היום', allDay, !cat);
     ad.querySelector('.card').insertAdjacentHTML('beforeend', `<div class="hour" style="border-top:${allDay.length ? '1px solid var(--line)' : '0'}"><div><button class="slot" data-act="calslot" data-hour="" style="color:var(--muted)">＋ להוסיף משימה לכל היום</button></div></div>`);
     main.append(ad);
     // ציר שעות: 06–23, ומורחב אם יש משימה מוקדמת או מאוחרת יותר
@@ -1787,13 +1792,13 @@
       r.className = 'hour' + (h === nowH ? ' nowh' : '');
       r.innerHTML = `<span>${pad(h)}:00</span><div></div>`;
       const cell = r.lastChild, at = timed.filter(t => +t.time.slice(0, 2) === h).sort((a, b) => a.time.localeCompare(b.time));
-      if (at.length) for (const t of at) cell.append(row(t, false));
+      if (at.length) for (const t of at) cell.append(row(t, !cat));
       else cell.innerHTML = `<button class="slot" data-act="calslot" data-hour="${h}">＋ להוסיף ב־${pad(h)}:00</button>`;
       hours.append(r);
     }
     main.append(hours);
     // משימות בלי תאריך: אפשר לשבץ אותן ליום הזה
-    const none = list.filter(t => !t.done && !t.due);
+    const none = cat ? list.filter(t => !t.done && !t.due) : [];
     if (none.length) {
       const sec = section('none', `📌 בלי תאריך (${none.length}) – לחיצה על 📅 משבצת ל${label === 'היום' ? 'היום' : 'יום הזה'}`, none, false);
       sec.querySelectorAll('.item').forEach(el => el.insertAdjacentHTML('beforeend', '<button class="link" data-act="calput" aria-label="לשבץ ביום הזה" style="border:0;background:none">📅</button>'));
@@ -2072,7 +2077,7 @@
     }
     const q = parseQuick(v);
     // ביומן: בלי תאריך בטקסט – ליום שנבחר
-    if (!q.due && state.view !== 'all' && calOn(catOf(state.view))) q.due = calDay || today();
+    if (!q.due && (state.view === 'all' ? calTopics.all : calOn(catOf(state.view)))) q.due = calDay || today();
     state.tasks.push({id: uid(), title: q.title, cat: guessCat(q.title), due: q.due, time: q.time, remind: 0, repeat: '', who: '', links: [], notes: '', done: false});
     save(); render();
     $('text').value = ''; quickHint(); $('text').focus();
@@ -2226,8 +2231,9 @@
     if (btn.dataset.act === 'pins') return openPins(catOf(state.view));
     if (btn.dataset.act === 'order') return startOrder();
     if (btn.dataset.act === 'calview') {
-      const c = catOf(state.view);
-      calTopics[c.id] = !calOn(c); calDay = '';
+      if (state.view === 'all') calTopics.all = !calTopics.all;
+      else { const c = catOf(state.view); calTopics[c.id] = !calOn(c); }
+      calDay = '';
       try { localStorage.setItem(CAL_KEY, JSON.stringify(calTopics)); } catch {}
       return render();
     }
@@ -2244,7 +2250,7 @@
     if (btn.dataset.act === 'calslot') {
       // משימה חדשה ביום ובשעה שנבחרו
       openEdit(null);
-      $('fCat').value = state.view; $('fDate').value = calDay || today(); $('fTime').value = btn.dataset.hour === '' ? '' : pad(+btn.dataset.hour) + ':00';
+      $('fCat').value = state.view === 'all' ? 'todo' : state.view; $('fDate').value = calDay || today(); $('fTime').value = btn.dataset.hour === '' ? '' : pad(+btn.dataset.hour) + ':00';
       return editChanged();
     }
     if (btn.dataset.act === 'prices') { const c = catOf(state.view); c.prices = !pricesOn(c); save(); return render(); }
